@@ -145,6 +145,11 @@ struct TripDetailView: View {
     @State private var selectedStop: String?
     @State private var viewingStop: TripDetail.Stop?
     @State private var editing: TripDetail.Stop?
+    @State private var quickExpandSignal = 0
+    @State private var quickWriteVersion = 0
+    @State private var lastQuickMove: TripQuickMove?
+    @State private var quickMoveNotice: String?
+    @State private var quickMoving = false
     @State private var adding = false
     @State private var sheet: Sheet?
     @State private var showingLedger = false
@@ -172,7 +177,7 @@ struct TripDetailView: View {
     var body: some View {
         Group {
             if let trip {
-                TripMapPanel { inset in
+                TripMapPanel(expandSignal: quickExpandSignal) { inset in
                     map(trip).safeAreaInset(edge: .bottom) { Color.clear.frame(height: inset) }
                 } content: {
                 VStack(spacing: 10) {
@@ -198,6 +203,15 @@ struct TripDetailView: View {
                         .padding(16).frame(maxWidth: .infinity, alignment: .leading).glassCard(cornerRadius: 18)
                     }
                             pollSection(trip)
+                            TripQuickAddView(tripID: tripID, day: day, days: trip.dayCount,
+                                             onExpand: { quickExpandSignal += 1 }, onAdded: applyQuickChanges)
+                            if let notice = quickMoveNotice {
+                                HStack {
+                                    Text(notice).font(.caption).foregroundStyle(.secondary)
+                                    Spacer(minLength: 4)
+                                    if lastQuickMove != nil { Button("撤销移动") { undoQuickMove() }.disabled(quickMoving) }
+                                }.font(.caption).padding(10).glassCard(cornerRadius: 12)
+                            }
                             timeline(trip)
                             Button { newPoll = true } label: { Label("第 \(day) 天有拿不准的？发起投票", systemImage: "checklist") }
                                 .font(.footnote).foregroundStyle(Palette.sky)
@@ -214,7 +228,6 @@ struct TripDetailView: View {
                                         do {
                                             _ = try await API.shared.request("POST", "trips/\(tripID)/import/retry")
                                             await load()
-                                            await poll()
                                         } catch { self.error = error.localizedDescription }
                                     }
                                 }.buttonStyle(.glass).disabled(retryingImport)
@@ -450,13 +463,18 @@ struct TripDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Button { selectedStop = stop.id; viewingStop = stop } label: {
-                            HStack(spacing: 12) {
-                                TripStopThumbnail(tripID: tripID, stop: stop, index: index + 1)
-                                Text(stop.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(.primary).multilineTextAlignment(.leading).lineLimit(2)
-                                Spacer(minLength: 0)
-                            }.contentShape(.rect)
+                            TripStopThumbnail(tripID: tripID, stop: stop, index: index + 1).contentShape(.rect)
                         }.buttonStyle(TravelPressStyle()).accessibilityIdentifier("tripStop_\(stop.id)")
+                            .accessibilityLabel("查看景点 \(stop.name)")
+                        TripInlineField(tripID: tripID, stop: stop, field: .name,
+                                        onSaved: { applyQuickChanges([$0]) }, onRefresh: { Task { await load() } })
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Menu {
+                            Menu("移至其他天", systemImage: "calendar") {
+                                ForEach(1...trip.dayCount, id: \.self) { targetDay in
+                                    Button("第 \(targetDay) 天") { moveQuickly(stop, to: targetDay) }.disabled(targetDay == stop.day || quickMoving)
+                                }
+                            }
                             Button("在地图上看", systemImage: "map") { selectedStop = stop.id }
                             if let url = stop.navigationURL { Button("导航", systemImage: "location.north") { openURL(url) } }
                             Button("调整当天顺序", systemImage: "arrow.up.arrow.down") { sheet = .reorder }
@@ -464,12 +482,14 @@ struct TripDetailView: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
-                            Text(stop.compactTimeRange).font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                            Spacer()
+                            TripInlineField(tripID: tripID, stop: stop, field: .startTime, display: stop.compactTimeRange,
+                                            onSaved: { applyQuickChanges([$0]) }, onRefresh: { Task { await load() } })
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             Button { editing = stop } label: { Image(systemName: "pencil").font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 38, height: 34) }
                                 .buttonStyle(TravelPressStyle()).accessibilityLabel("编辑\(stop.name)")
                         }
-                        if let note = stop.note, !note.isEmpty { Text(note).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2) }
+                        TripInlineField(tripID: tripID, stop: stop, field: .note,
+                                        onSaved: { applyQuickChanges([$0]) }, onRefresh: { Task { await load() } })
                         if let price = stop.ticketPrice { Text("参考 ¥\(Int(price))").font(.caption2).foregroundStyle(.secondary) }
                         if stop.coordinate == nil { Text(trip.aiStatus == "locating" ? "位置补充中" : "位置待补充").font(.caption2).foregroundStyle(.secondary) }
                     }.padding(.horizontal, 10).padding(.bottom, 8)
@@ -507,9 +527,12 @@ struct TripDetailView: View {
     }
 
     private func load() async {
+        let version = quickWriteVersion
         do {
             let detail = try await API.shared.get("trips/\(tripID)", as: TripDetail.self)
+            guard version == quickWriteVersion else { return }
             if let fresh = try? await API.shared.get("trips/\(tripID)/polls", as: [TripPoll].self) { polls = fresh }
+            guard version == quickWriteVersion else { return }
             let names = detail.members?.map(\.username) ?? []
             let added = TravelPetLogic.addedMembers(previous: petBaselineTrip == tripID ? petMemberBaseline : nil, current: names, username: session.account?.username ?? "")
             petMemberBaseline = names; petBaselineTrip = tripID
@@ -533,10 +556,50 @@ struct TripDetailView: View {
         } catch { self.error = error.localizedDescription }
     }
 
-    /// While the AI is still extracting the trip, refresh every few seconds.
+    private func applyQuickChanges(_ stops: [TripDetail.Stop]) {
+        quickWriteVersion += 1
+        if var detail = trip {
+            for stop in stops {
+                if let index = detail.stops.firstIndex(where: { $0.id == stop.id }) { detail.stops[index] = stop }
+                else { detail.stops.append(stop) }
+            }
+            trip = detail
+        }
+        Task { await load() }
+    }
+
+    private func moveQuickly(_ stop: TripDetail.Stop, to targetDay: Int) {
+        guard !quickMoving else { return }
+        quickMoving = true; quickMoveNotice = "正在移动…"
+        Task {
+            defer { quickMoving = false }
+            do {
+                let changed = try API.shared.decode(TripDetail.Stop.self, await API.shared.request("PATCH", "trips/\(tripID)/stops/\(stop.id)", body: TripQuickMove.body(from: stop, to: targetDay)))
+                lastQuickMove = TripQuickMove(before: stop, after: changed)
+                quickMoveNotice = "「\(changed.name)」已移到第 \(targetDay) 天"
+                applyQuickChanges([changed]); Haptics.success()
+            } catch { quickMoveNotice = error.localizedDescription }
+        }
+    }
+
+    private func undoQuickMove() {
+        guard !quickMoving, let move = lastQuickMove else { return }
+        quickMoving = true
+        Task {
+            defer { quickMoving = false }
+            do {
+                let changed = try API.shared.decode(TripDetail.Stop.self, await API.shared.request("PATCH", "trips/\(tripID)/stops/\(move.after.id)", body: move.undoBody))
+                lastQuickMove = nil; quickMoveNotice = "已撤销移动"
+                applyQuickChanges([changed]); Haptics.success()
+            } catch is TripStopConflict { quickMoveNotice = "同伴已调整日期，本次未撤销" }
+            catch { quickMoveNotice = error.localizedDescription }
+        }
+    }
+
+    /// Refresh collaborators' changes as well as ongoing AI extraction; local input has its own snapshot.
     private func poll() async {
-        while !Task.isCancelled, let status = trip?.aiStatus, ["seeding", "reviewing", "copilot", "locating"].contains(status) {
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+        while !Task.isCancelled {
+            do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
             await load()
         }
     }

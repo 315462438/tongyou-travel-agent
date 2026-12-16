@@ -1,10 +1,14 @@
 import { tripNotificationTarget, type TripNotificationTarget } from '../tripNotification'
 import { isValidElement, lazy, memo, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { ArrowUp, BookmarkPlus, ArrowUpRight, Square } from 'lucide-react'
 import './Mobile.css'
 import './MobileGlass.css'
 import './JourneyShell.css'
+import './JourneyMotion.css'
+import { navigateWithMotion } from '../journeyMotion'
 import TravelHome from './TravelHome'
+const Footprints = lazy(()=>import('./Footprints'))
 import TravelPet, { flyPetToAI, PetTaskBadge, PetTools, usePetPreferences } from '../components/TravelPet'
 import { petTask } from '../travelPet'
 import GuideSharePreview from '../components/GuideSharePreview'
@@ -335,6 +339,7 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
   }, [])
   const [mobilePanel, setMobilePanel] = useState<'history' | 'account' | null>(null)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const [showFootprints, setShowFootprints] = useState(false)
   const [showMemories, setShowMemories] = useState(false)
   // 协同板开关/当前 board 存进 URL hash，刷新后恢复（否则回主对话）
   const [showLedger, setShowLedger] = useState(() => !!localStorage.getItem('travel_open_ledger'))
@@ -518,7 +523,8 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      if (showNotifications) setShowNotifications(false)
+      if (showFootprints) setShowFootprints(false)
+      else if (showNotifications) setShowNotifications(false)
       else if (traceFor) setTraceFor(null)
       else if (showAnn) setShowAnn(false)
       else if (showSupport) setShowSupport(false)
@@ -527,14 +533,14 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
       else if (showConnectors) setShowConnectors(false)
       else if (showMemories) setShowMemories(false)
       else if (showSocial) setShowSocial(false)
-      else if (mobilePanel) setMobilePanel(null)
-      else if (aiOpen) setAiOpen(false)
+      else if (mobilePanel) navigateWithMotion('back', () => setMobilePanel(null))
+      else if (aiOpen) navigateWithMotion('lower', () => setAiOpen(false))
       else if (showTrips) return
       else if (window.innerWidth <= 720 && !collapsed) setCollapsed(true)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [aiOpen, collapsed, mobilePanel, showAdmin, showAnn, showConnectors, showMemories, showNotifications, showSkills, showSocial, showSupport, showTrips, traceFor])
+  }, [showFootprints, aiOpen, collapsed, mobilePanel, showAdmin, showAnn, showConnectors, showMemories, showNotifications, showSkills, showSocial, showSupport, showTrips, traceFor])
   useEffect(() => {
     const update = () => {
       const viewport = window.visualViewport
@@ -772,8 +778,10 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
     setMobilePanel('account'); setCollapsed(true)
   }
   const openAI = (prompt?: string) => {
-    if (prompt) setInput(prompt)
-    setAiOpen(true)
+    navigateWithMotion('rise', () => {
+      if (prompt) setInput(prompt)
+      setAiOpen(true)
+    })
   }
 
 
@@ -1017,6 +1025,13 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
     if (m.role === 'action' && r) confirmReplies.set(r.confirm_id, r.choice)
   }
   const mobileActive = showLedger ? 'ledger' : mobilePanel ? 'account' : 'travel'
+  function switchTab(target: typeof mobileActive) {
+    const tabs = ['travel', 'ledger', 'account']
+    const direction = tabs.indexOf(target) - tabs.indexOf(mobileActive)
+    const motion = direction > 0 ? 'next' : direction < 0 ? 'previous'
+      : showTrips || showSocial || mobilePanel === 'history' ? 'back' : null
+    navigateWithMotion(motion, { travel: openMobileChat, ledger: openLedger, account: openAccount }[target])
+  }
   const activeConversationTitle = convs.find((conv) => conv.id === cid)?.title || (empty ? '开始新旅程' : '旅行规划')
   // 切到别的对话时上一轮还在跑：游游接着跟它（Home 只轮询当前对话），点气泡回到它。
   const watchingPet = !!petWatch && petWatch.cid !== cid && !running
@@ -1027,9 +1042,9 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
   return (
     <div data-pet-side={petPreferences.side} className={`app journey-shell view-${layoutMode}${collapsed ? ' collapsed' : ''}${keyboardOpen ? ' keyboard-open' : ''}`}>
       {user.must_change_password && <AdminPasswordBanner onDone={onPasswordChanged} />}
-      {showLedger && <Suspense fallback={<div className="overlay-loading" role="status">正在打开记账本…</div>}><Ledger initialBookID={ledgerBookID} initialTrip={ledgerTrip} onClose={() => setShowLedger(false)} /></Suspense>}
+      {showLedger && <Suspense fallback={<div className="overlay-loading" role="status">正在打开记账本…</div>}><Ledger initialBookID={ledgerBookID} initialTrip={ledgerTrip} onClose={() => switchTab('travel')} /></Suspense>}
       {showTrips && (
-        <Suspense fallback={<div className="overlay-loading" role="status"><span className="spinner" /> 正在打开协同行程…</div>}>
+        <Suspense fallback={<div className="overlay-loading trip-opening" role="status"><span className="spinner" /> 正在打开协同行程…</div>}>
           <TripsOverlay
             username={user.username}
             layoutMode={layoutMode}
@@ -1039,9 +1054,9 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
             notificationTarget={tripTarget}
             onNotificationHandled={notificationHandled}
             onChatRead={refreshSocialUnread}
-            onOpenLedger={(trip) => { openLedger(); setLedgerTrip(trip) }}
+            onOpenLedger={(trip) => navigateWithMotion('next', () => { openLedger(); setLedgerTrip(trip) })}
             onBoardChange={setTripsBoard}
-            onClose={() => { setShowTrips(false); setTripsBoard(null); setCreateTrip(false) }}
+            onClose={() => navigateWithMotion('back', () => { setShowTrips(false); setTripsBoard(null); setCreateTrip(false) })}
             onOpenConversation={(convId) => {
               setShowTrips(false)
               setTripsBoard(null)
@@ -1066,6 +1081,10 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
           ))}
         </div>
       )}
+      {showFootprints && <Suspense fallback={<div className="overlay-loading">正在打开足迹…</div>}><Footprints
+        onClose={() => navigateWithMotion('back', () => setShowFootprints(false))}
+        onTrip={id => navigateWithMotion('open', () => { setShowFootprints(false); setTripsBoard(id); openMobileTrips() })}
+      /></Suspense>}
       {showMemories && <MemoryPanel onClose={() => setShowMemories(false)} />}
       {showConnectors && <ConnectorPanel onClose={() => setShowConnectors(false)} />}
       {showSkills && <SkillPanel sandbox={sandbox} onToggleSandbox={toggleSandbox} onClose={() => setShowSkills(false)} />}
@@ -1089,13 +1108,18 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
 
       {!showTrips && !showLedger && !mobilePanel && <div className="travel-stage" inert={aiOpen}>
         <TravelHome unread={notificationUnread} name={user.display_name || user.username} cities={trendingDestinations} covers={destinationCovers}
+          recent={convs[0]?.title}
+          onResume={() => navigateWithMotion('rise', () => {
+            if (cid === convs[0]?.id) setAiOpen(true)
+            else if (convs[0]) void selectConv(convs[0].id)
+          })}
           onNotifications={() => setShowNotifications(true)} onAsk={openAI}
-          onAll={() => { setCreateTrip(false); openMobileTrips() }}
-          onCreate={() => { setCreateTrip(true); setTripsBoard(null); openMobileTrips() }}
-          onTrip={id => { setCreateTrip(false); setTripsBoard(id); openMobileTrips() }} />
+          onAll={() => navigateWithMotion('open', () => { setCreateTrip(false); openMobileTrips() })}
+          onCreate={() => navigateWithMotion('open', () => { setCreateTrip(true); setTripsBoard(null); openMobileTrips() })}
+          onTrip={(id, book) => navigateWithMotion('open', () => { setCreateTrip(false); setTripsBoard(id); openMobileTrips() }, book)} />
       </div>}
       <main className="main ai-workspace" hidden={!aiOpen} aria-label="同游 AI">
-        <header className="journey-ai-header"><button onClick={() => setAiOpen(false)} aria-label="关闭 AI">收起 ↓</button>{petPreferences.visible ? <PetTaskBadge task={companionTask} quiet={petPreferences.quiet} onTools={() => setShowPetTools(true)} /> : <strong>同游 AI</strong>}<div><button onClick={openMobileHistory}>历史</button><button onClick={newChat} disabled={running}>新对话</button></div></header>
+        <header className="journey-ai-header"><button onClick={() => navigateWithMotion('lower', () => setAiOpen(false))} aria-label="关闭 AI">收起 ↓</button>{petPreferences.visible ? <PetTaskBadge task={companionTask} quiet={petPreferences.quiet} onTools={() => setShowPetTools(true)} /> : <strong>同游 AI</strong>}<div><button onClick={() => navigateWithMotion('open', openMobileHistory)}>历史</button><button onClick={newChat} disabled={running}>新对话</button></div></header>
         <header className="app-topbar">
           <button className="mobile-menu-button" aria-label="我的" onClick={() => setMobilePanel('account')}>
             <span className="mobile-account-avatar">{user.avatar_url ? <img src={user.avatar_url} alt="" /> : (user.display_name || user.username).slice(0, 1)}</span>
@@ -1212,10 +1236,12 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
                         poll(cid)
                       }
                     }}
-                    onImportTrip={(tripId) => {
+                    onImportTrip={(tripId) => navigateWithMotion('open', () => {
+                      setAiOpen(false)
+                      setCreateTrip(false)
                       setTripsBoard(tripId)
-                      setShowTrips(true)
-                    }}
+                      openMobileTrips()
+                    })}
                   />
                 ))}
                 {subagentRuns.length > 0 && cid && <SubagentPanel runs={subagentRuns} cid={cid} />}
@@ -1251,29 +1277,30 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
             initialTab={socialLaunch.tab}
             initialDestination={socialLaunch.destination}
             friendsOnly
-            onClose={() => setShowSocial(false)}
+            onClose={() => navigateWithMotion('back', () => setShowSocial(false))}
             onProfileChanged={onProfileChanged}
           />
         </Suspense>
       )}
-      {mobilePanel && <section inert={showAnn || showSupport || showAdmin || showSkills || showConnectors || showMemories} className={`mobile-page${mobilePanel === 'history' ? ' history-page' : ''}`} aria-label={mobilePanel === 'history' ? '历史记录' : '我的账户'}>
-        <header className="mobile-page-header"><h1>{mobilePanel === 'history' ? '历史' : '我的'}</h1><button onClick={() => setMobilePanel(aiOpen ? null : mobilePanel === 'history' ? 'account' : null)} aria-label="关闭页面">完成</button></header>
+      {mobilePanel && <section inert={showFootprints || showAnn || showSupport || showAdmin || showSkills || showConnectors || showMemories} className={`mobile-page${mobilePanel === 'history' ? ' history-page' : ''}`} aria-label={mobilePanel === 'history' ? '历史记录' : '我的账户'}>
+        <header className="mobile-page-header"><h1>{mobilePanel === 'history' ? '历史' : '我的'}</h1><button onClick={() => navigateWithMotion(mobilePanel === 'history' ? 'back' : 'previous', () => setMobilePanel(aiOpen ? null : mobilePanel === 'history' ? 'account' : null))} aria-label="关闭页面">完成</button></header>
         {mobilePanel === 'history' ? <>
           <label className="mobile-history-search">{<NavIcon name="history" />}<input aria-label="搜索历史对话" placeholder="搜索对话" value={search} onChange={e => setSearch(e.target.value)} /></label>
           <div className="mobile-history-list">
             {!filteredConvs.length && <p className="mobile-empty">{search ? '没有找到相关对话，换个关键词试试。' : '还没有对话，点「问 AI」说一个目的地开始吧。'}</p>}
             {groupConvs(filteredConvs).map(g => <section key={g.label}><h2>{g.label}</h2>{g.items.map(c => <article className="mobile-history-row" key={c.id}>
-              <button onClick={() => selectConv(c.id)}><strong>{c.title}</strong><small>{g.label}</small></button>
+              <button onClick={() => navigateWithMotion('back', () => { void selectConv(c.id) })}><strong>{c.title}</strong><small>{g.label}</small></button>
               <button className="mobile-delete" aria-label={`删除对话 ${c.title}`} onClick={() => void deleteConv(c.id)}>{'删除'}</button>
             </article>)}</section>)}
           </div>
         </> : <>
           <div className="mobile-profile-card"><span className="mobile-account-avatar">{user.avatar_url ? <img src={user.avatar_url} alt="" /> : (user.display_name || user.username).slice(0, 1)}</span><span><strong>{user.display_name || user.username}</strong><small>@{user.username}</small></span></div>
           <div className="mobile-account-links">
-            <button onClick={() => openSocial('friends')}>好友{friendRequests > 0 ? ` · ${friendRequests} 个新申请` : ''}<span aria-hidden>›</span></button>
-            <button onClick={openMobileHistory}>历史对话<span aria-hidden>›</span></button>
+            <button onClick={() => navigateWithMotion('open', () => openSocial('friends'))}>好友{friendRequests > 0 ? ` · ${friendRequests} 个新申请` : ''}<span aria-hidden>›</span></button>
+            <button onClick={() => navigateWithMotion('open', openMobileHistory)}>历史对话<span aria-hidden>›</span></button>
             <button onClick={() => setShowPetTools(true)}>游游 · 旅行搭子<span aria-hidden>›</span></button>
             <button onClick={() => setShowAnn(true)}>公告<span aria-hidden>›</span></button>
+            <button onClick={() => navigateWithMotion('open', () => setShowFootprints(true))}>旅行足迹<span aria-hidden>›</span></button>
             <button onClick={() => setShowSupport(true)}>帮助与反馈{supportUnread > 0 ? ` · ${supportUnread}` : ''}<span aria-hidden>›</span></button>
             {<button onClick={() => changeLayoutMode(layoutMode === 'desktop' ? 'mobile' : 'desktop')}>切换{layoutMode === 'desktop' ? '移动端' : '桌面'}布局<span aria-hidden>›</span></button>}
           </div>
@@ -1287,14 +1314,14 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
         </>}
       </section>}
       {!aiOpen && <><nav className="mobile-bottom-nav" data-active={mobileActive} aria-label="主导航">
-        <button className={mobileActive === 'travel' ? 'active' : ''} aria-current={mobileActive === 'travel' ? 'page' : undefined} onClick={openMobileChat}><NavIcon name="trip" /><small>旅行</small></button>
-        <button className={mobileActive === 'ledger' ? 'active' : ''} aria-current={mobileActive === 'ledger' ? 'page' : undefined} onClick={openLedger}><NavIcon name="ledger" /><small>记账</small></button>
-        <button className={mobileActive === 'account' ? 'active' : ''} aria-current={mobileActive === 'account' ? 'page' : undefined} onClick={openAccount}><NavIcon name="account" /><small>我的</small></button>
+        <button className={mobileActive === 'travel' ? 'active' : ''} aria-current={mobileActive === 'travel' ? 'page' : undefined} onClick={() => switchTab('travel')}><NavIcon name="trip" /><small>旅行</small></button>
+        <button className={mobileActive === 'ledger' ? 'active' : ''} aria-current={mobileActive === 'ledger' ? 'page' : undefined} onClick={() => switchTab('ledger')}><NavIcon name="ledger" /><small>记账</small></button>
+        <button className={mobileActive === 'account' ? 'active' : ''} aria-current={mobileActive === 'account' ? 'page' : undefined} onClick={() => switchTab('account')}><NavIcon name="account" /><small>我的</small></button>
       </nav></>}
       <TravelPet task={companionTask} conversation={companionConv} title={companionTitle} preferences={petPreferences}
         onAsk={(from, toTask) => { flyPetToAI(from, petPreferences.quiet); if (toTask && watchingPet) void selectConv(petWatch!.cid); else openAI() }} onTools={() => setShowPetTools(true)}
         onTipSeen={id => setPetPreferences(current => ({ ...current, tipsSeen: [...(current.tipsSeen || []).filter(seen => seen !== id), id] }))}
-        hidden={aiOpen || keyboardOpen || !!(showTrips && tripsBoard) || showMemories || showConnectors || showSkills || showAdmin || showSocial || showNotifications || showAnn || showAnnModal || showSupport || !!traceFor} />
+        hidden={showFootprints || aiOpen || keyboardOpen || !!(showTrips && tripsBoard) || showMemories || showConnectors || showSkills || showAdmin || showSocial || showNotifications || showAnn || showAnnModal || showSupport || !!traceFor} />
       {showPetTools && <PetTools preferences={petPreferences} onChange={setPetPreferences} onClose={() => setShowPetTools(false)} onAsk={() => openAI()}
         onTrip={id => { setAiOpen(false); setCreateTrip(false); setTripsBoard(id); openMobileTrips() }} />}
 
@@ -2856,22 +2883,15 @@ function Composer({
             🌐 联网搜索
           </button>
         </div>
-        {running ? (
-          <button className="send-btn stop-btn" onClick={() => onStop?.()} aria-label="停止生成">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-              <rect x="6" y="6" width="12" height="12" rx="2.5" />
-            </svg>
-          </button>
-        ) : (
-          <button
-            className="send-btn"
-            onClick={() => onSend(value)}
-            disabled={!canSendComposer(value, images.length) || uploading}
-            aria-label="发送"
-          >
-            ↑
-          </button>
-        )}
+        <button
+          className={running ? 'send-btn stop-btn' : 'send-btn'}
+          onClick={() => running ? onStop?.() : onSend(value)}
+          disabled={!running && (!canSendComposer(value, images.length) || uploading)}
+          aria-label={running ? '停止生成' : '发送'}
+        >
+          <ArrowUp size={20} strokeWidth={2.6} aria-hidden />
+          <Square size={14} fill="currentColor" aria-hidden />
+        </button>
       </div>
       <div className="composer-meta" id="composer-shortcut">
         <span><kbd>Enter</kbd> 发送 · <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行</span>
@@ -3242,6 +3262,10 @@ function Message({
         <SkillsUsed names={msg.meta.skills_used} />
       )}
       {msg.reasoning && <Reasoning text={msg.reasoning} streaming={streaming && !msg.content} />}
+      {isGuide && !preliminary && onImportTrip && (
+        <SaveGuide key={msg.id} tripId={msg.meta?.imported_trip_id} cid={cid} messageId={msg.id}
+          disabled={running} onDone={onImportTrip} />
+      )}
       {msg.content ? (
         <GuideBody content={animatedContent} />
       ) : streaming ? (
@@ -3304,22 +3328,6 @@ function Message({
               <b>日期定了？排到每一天</b>
               <small>给我具体的出发和返程时间，我把行程落到钟点</small>
             </button>
-            {onImportTrip && (
-              msg.meta?.imported_trip_id ? (
-                <OpenOrReimportButton
-                  tripId={msg.meta.imported_trip_id}
-                  cid={cid}
-                  messageId={msg.id}
-                  disabled={running}
-                  onDone={onImportTrip}
-                />
-              ) : (
-                <TripImportButton
-                  cid={cid} messageId={msg.id} disabled={running} onDone={onImportTrip}
-                  variant="card"
-                />
-              )
-            )}
           </div>
         </div>
       )}
@@ -3524,143 +3532,45 @@ function BudgetView({ budget }: { budget: BudgetData }) {
   )
 }
 
-function OpenOrReimportButton({
-  tripId, cid, messageId, disabled, onDone
-}: {
-  tripId: string
-  cid: string | null
-  messageId: string
-  disabled: boolean
-  onDone: (id: string) => void
+function SaveGuide({ tripId, cid, messageId, disabled, onDone }: {
+  tripId?: string; cid: string | null; messageId: string; disabled: boolean; onDone: (id: string) => void
 }) {
-  const [checking, setChecking] = useState(false)
-  const [tripExists, setTripExists] = useState<boolean | null>(null)
-  const { notify } = useToast()
-
-  // 检查行程是否存在
-  useEffect(() => {
-    const checkTrip = async () => {
-      try {
-        const res = await authFetch(`${API}/trips/${tripId}`)
-        setTripExists(res.ok)
-      } catch {
-        setTripExists(false)
-      }
-    }
-    checkTrip()
-  }, [tripId])
-
-  const handleClick = async () => {
-    if (tripExists === null) return // 还在检查中
-
-    if (tripExists) {
-      // 行程存在，直接打开
-      onDone(tripId)
-    } else {
-      // 行程已被删除，重新导入
-      if (!cid || checking || disabled) return
-      setChecking(true)
-      try {
-        const res = await authFetch(`${API}/trips/import`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ conversation_id: cid, message_id: messageId }),
-        })
-        if (res.ok) {
-          notify('已创建协同行程，正在提取地点、酒店与预算', 'success')
-          const data = await res.json()
-          setTripExists(true) // 更新状态
-          onDone(data.id)
-        } else {
-          notify('导入协同行程失败', 'error')
-        }
-      } catch {
-        notify('导入失败，请检查网络', 'error')
-      } finally {
-        setChecking(false)
-      }
-    }
-  }
-
-  if (tripExists === null) {
-    // 检查中
-    return (
-      <button className="next-step-card" disabled>
-        <span className="ns-icon" aria-hidden>⏳</span>
-        <b>检查中…</b>
-        <small>正在验证行程状态</small>
-      </button>
-    )
-  }
-
-  if (tripExists) {
-    // 行程存在，显示"打开"按钮
-    return (
-      <button className="next-step-card" onClick={handleClick}>
-        <span className="ns-icon" aria-hidden>🗺️</span>
-        <b>打开协同行程</b>
-        <small>已导入，可继续和同行者一起改</small>
-      </button>
-    )
-  }
-
-  // 行程已删除，显示"重新导入"按钮
-  return (
-    <button className="next-step-card" onClick={handleClick} disabled={checking || disabled}>
-      <span className="ns-icon" aria-hidden>🗺️</span>
-      <b>{checking ? '导入中…' : '重新导入协同行程'}</b>
-      <small>之前的行程已删除，点击重新导入</small>
-    </button>
-  )
-}
-
-function TripImportButton({
-  cid, messageId, disabled, onDone, variant,
-}: {
-  cid: string | null; messageId: string; disabled?: boolean
-  onDone: (tripId: string) => void
-  variant?: 'card'
-}) {
+  const [savedId, setSavedId] = useState(tripId)
   const [busy, setBusy] = useState(false)
   const { notify } = useToast()
-  const run = async () => {
-    // disabled：本轮修改还在跑时不许导入旧版本攻略（用户实测：容易导到过期内容）
-    if (!cid || busy || disabled) return
+
+  async function run() {
+    if (busy || !cid || (disabled && !savedId)) return
     setBusy(true)
     try {
+      if (savedId) {
+        const existing = await authFetch(`${API}/trips/${savedId}`)
+        if (existing.ok) return onDone(savedId)
+        if (existing.status !== 404) throw new Error()
+        setSavedId(undefined)
+        notify('原行程已删除，可以重新保存', 'info')
+        return
+      }
       const res = await authFetch(`${API}/trips/import`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ conversation_id: cid, message_id: messageId }),
       })
-      if (res.ok) {
-        notify('已创建协同行程，正在提取地点、酒店与预算', 'success')
-        onDone((await res.json()).id)  // 打开协同规划板（后台还在提取，板上有起草中提示）
-      } else {
-        notify('导入协同行程失败', 'error')
-      }
+      if (!res.ok) throw new Error()
+      const { id } = await res.json()
+      setSavedId(id)
+      notify('已保存，正在提取地点、酒店与预算', 'success')
+      onDone(id)
     } catch {
-      notify('导入失败，请检查网络', 'error')
+      notify(savedId ? '暂时无法打开行程，请重试' : '保存失败，请重试', 'error')
     } finally {
       setBusy(false)
     }
   }
-  if (variant === 'card') {
-    return (
-      <button className="next-step-card" onClick={run} disabled={busy || disabled}
-        title={disabled ? '本轮修改还在生成，完成后再导入' : undefined}>
-        <span className="ns-icon" aria-hidden>👥</span>
-        <b>{busy ? '导入中…' : '叫上同行的人一起改'}</b>
-        <small>变成可协作的行程板，大家各自加想去的地方</small>
-      </button>
-    )
-  }
-  return (
-    <button className="export-btn" onClick={run} disabled={busy || disabled}
-      title={disabled ? '本轮修改还在生成，完成后再导入' : undefined}>
-      {busy ? '导入中…' : '🗺️ 导入协同行程'}
-    </button>
-  )
+
+  return <button className="guide-save" disabled={busy || (!savedId && disabled)} onClick={run}>
+    {savedId ? <ArrowUpRight size={17}/> : <BookmarkPlus size={17}/>}
+    {savedId ? busy ? '打开中…' : '打开我的行程' : busy ? '保存中…' : '保存为我的行程'}
+  </button>
 }
 
 /**

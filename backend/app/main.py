@@ -23,6 +23,9 @@ from app.api.notification_api import router as notification_router
 from app.api.support_api import admin_support_router, support_router
 from app.api.upload_api import router as upload_router
 from app.api.trip_api import router as trip_router
+from app.api.trip_quick_api import router as trip_quick_router
+from app.api.screenshot_api import router as screenshot_router
+from app.api.footprint_api import router as footprint_router
 from app.api.ledger_api import router as ledger_router
 from app.api.trip_modules_api import router as trip_modules_router
 from app.api.mini_import_api import MiniImportBodyLimit, router as mini_import_router
@@ -104,6 +107,9 @@ app.include_router(img_router)
 app.include_router(staticmap_router)
 app.include_router(trace_router)
 app.include_router(trip_router)
+app.include_router(trip_quick_router)
+app.include_router(screenshot_router)
+app.include_router(footprint_router)
 app.include_router(ledger_router)
 app.include_router(trip_modules_router)
 app.include_router(support_router)

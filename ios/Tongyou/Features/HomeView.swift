@@ -2,7 +2,7 @@ import SwiftUI
 
 @MainActor @Observable
 final class AppRouter {
-    enum TabID: Hashable { case home, ledger, me }
+    enum TabID: Hashable { case home, footprints, ledger, me }
     var tab: TabID = .home
     var travelDetailOpen = false
     /// 「我的」「记账」推进详情页时同样收起底栏：底栏浮在页面上，会盖住详情页底部（如系统放在底部的搜索框）。
@@ -11,6 +11,7 @@ final class AppRouter {
     var dockHidden: Bool {
         switch tab {
         case .home: travelDetailOpen
+        case .footprints: false
         case .me: meDetailOpen
         case .ledger: ledgerDetailOpen
         }
@@ -173,7 +174,7 @@ struct AssistantView: View {
                         }
                     }
             }
-            .onChange(of: router.petChatRequest) { _, route in
+            .onChange(of: router.petChatRequest, initial: true) { _, route in
                 guard let route else { return }
                 showHistory = false
                 var next = NavigationPath(); next.append(route)

@@ -52,3 +52,6 @@
 @media(max-width:720px){.ledger-quick{padding:16px}.ledger-quick-input{flex-direction:column;align-items:stretch}
 .ledger-draft{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 38px}.ledger-draft input[aria-label=名称]{grid-column:1/3}.ledger-draft .ledger-draft-x{grid-column:3;grid-row:1}
 .ledger-draft input[aria-label=金额]{grid-column:1}.ledger-draft select[aria-label=币种]{grid-column:2/4}}
+
+.ledger-draft input[aria-label=备注]{grid-column:1/-1;grid-row:2}.ledger-draft .ledger-draft-x{grid-column:6;grid-row:1}
+@media(max-width:720px){.ledger-draft input[aria-label=备注]{grid-row:4}.ledger-draft .ledger-draft-x{grid-column:3}}

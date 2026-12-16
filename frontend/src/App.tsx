@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { API, authFetch, clearToken, getToken, setUnauthorizedHandler } from './api'
+import WinterSnow from './components/WinterSnow'
 
 const Home = lazy(() => import('./pages/Home'))
 const LedgerJoin = lazy(() => import('./pages/LedgerJoin'))
@@ -89,16 +90,19 @@ export default function App() {
   if (connectionError) return <div className="app-loading" role="alert"><span>暂时连接不上服务器，登录信息已保留。</span><button onClick={() => { setReady(false); setRetry(n => n + 1) }}>重新连接</button></div>
   if (!ready) return <AppLoading label="正在确认登机信息…" />
   return (
-    <Suspense fallback={<AppLoading label="正在准备你的旅程…" />}>
-      {ledgerJoin && (user || !joinLogin) ? <LedgerJoin token={ledgerJoin} loggedIn={!!user} onLogin={() => setJoinLogin(true)} onCancel={finishLedgerInvite} onJoined={id => {localStorage.removeItem('travel_pending_join'); localStorage.setItem('travel_open_ledger', id); finishLedgerInvite()}} /> : !user ? <Auth onAuthed={setUser} /> : (
-        <Home
-          user={user}
-          onLogout={logout}
-          onProfileChanged={(profile) => setUser((current) => current ? { ...current, ...profile } : current)}
-          onPasswordChanged={() => setUser((u) => (u ? { ...u, must_change_password: false } : u))}
-        />
-      )}
-    </Suspense>
+    <>
+      <Suspense fallback={<AppLoading label="正在准备你的旅程…" />}>
+        {ledgerJoin && (user || !joinLogin) ? <LedgerJoin token={ledgerJoin} loggedIn={!!user} onLogin={() => setJoinLogin(true)} onCancel={finishLedgerInvite} onJoined={id => {localStorage.removeItem('travel_pending_join'); localStorage.setItem('travel_open_ledger', id); finishLedgerInvite()}} /> : !user ? <Auth onAuthed={setUser} /> : (
+          <Home
+            user={user}
+            onLogout={logout}
+            onProfileChanged={(profile) => setUser((current) => current ? { ...current, ...profile } : current)}
+            onPasswordChanged={() => setUser((u) => (u ? { ...u, must_change_password: false } : u))}
+          />
+        )}
+      </Suspense>
+      <WinterSnow />
+    </>
   )
 }
 

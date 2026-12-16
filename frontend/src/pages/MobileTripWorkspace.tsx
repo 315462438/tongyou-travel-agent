@@ -4,6 +4,7 @@ import { formatTripTimeRange, pickNavUrl } from '../interaction'
 import type { TripDetail, TripStop } from './Trips'
 import './MobileTripWorkspace.css'
 import TripStopThumbnail from './TripStopThumbnail'
+import { InlineStopField, StopDaySelect } from '../components/TripQuickEdit'
 
 export function MobileTripToolbar({title, onBack, onMore, chat}: {title: string; onBack: () => void; onMore: () => void; chat: ReactNode}) {
   return <header className="compact-trip-toolbar">
@@ -42,7 +43,8 @@ export function MobileTripOverview({trip, days, day, dateControl, status, title,
   </>
 }
 
-export function MobileTripTimeline({tripId,stops, selectedId, locating, onOpen, onEdit, onMove, onDelete, onMap, onAdd, stopRef}: {
+export function MobileTripTimeline({tripId,days,onSaved,onMoveDay,stops, selectedId, locating, onOpen, onEdit, onMove, onDelete, onMap, onAdd, stopRef}: {
+  days: number; onSaved: () => void; onMoveDay: (stop: TripStop, day: number) => void;
   tripId: string; onOpen: (stop: TripStop) => void;
   stops: TripStop[]; selectedId: string | null; locating: boolean; onEdit: (stop: TripStop) => void; onMove: (stop: TripStop, direction: -1 | 1) => void;
   onDelete: (stop: TripStop) => void; onMap: (stop: TripStop) => void; onAdd: () => void; stopRef: (id: string, el: HTMLDivElement | null) => void;
@@ -52,21 +54,22 @@ export function MobileTripTimeline({tripId,stops, selectedId, locating, onOpen, 
     {stops.map((stop,i)=><div className={`compact-trip-stop${selectedId === stop.id ? ' selected' : ''}`} data-stop-id={stop.id} key={stop.id} ref={el=>stopRef(stop.id,el)}>
       <article>
         <header><button className="trip-stop-focus" aria-label={`查看景点 ${stop.name}`} aria-pressed={selectedId === stop.id} onClick={()=>onOpen(stop)}>
-          <TripStopThumbnail tripId={tripId} stopId={stop.id} identity={stop.name+'@'+stop.location} index={i+1}/><h3>{stop.name}</h3>
-        </button></header>
+          <TripStopThumbnail tripId={tripId} stopId={stop.id} identity={stop.name+'@'+stop.location} index={i+1}/>
+        </button><InlineStopField tripId={tripId} stop={stop} field="name" onSaved={onSaved}/></header>
         <div className="trip-stop-summary">
           <div className="trip-stop-summary-head">
-            <time>{formatTripTimeRange(stop.start_time,stop.stay_min,stops[i+1]?.start_time)||'时间待安排'}</time>
+            <InlineStopField tripId={tripId} stop={stop} field="start_time" display={formatTripTimeRange(stop.start_time,stop.stay_min,stops[i+1]?.start_time)||'时间待安排'} onSaved={onSaved}/>
             <button onClick={()=>onEdit(stop)} aria-label={`编辑 ${stop.name}`} title="编辑安排"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m16 3 5 5-12 12H4v-5L16 3Z M14 5l5 5 M3 23h18"/></svg></button>
           </div>
-          {stop.note && <p className="compact-trip-note">{stop.note}</p>}
+          <InlineStopField tripId={tripId} stop={stop} field="note" onSaved={onSaved}/>
           <div className="compact-trip-stop-facts">
             {stop.ticket_price!=null&&<span>参考 ¥{stop.ticket_price}</span>}
             {!stop.location&&!stop.tags?.includes('no_location')&&<span>{locating?'位置补充中':'位置待补充'}</span>}
           </div>
         </div>
         <div className="compact-trip-stop-actions">
-          <details><summary aria-label={`更多操作 ${stop.name}`}>···</summary><div onClick={e=>e.currentTarget.parentElement?.removeAttribute('open')}>
+          <details><summary aria-label={`更多操作 ${stop.name}`}>···</summary><div onClick={e=>{if(!(e.target as HTMLElement).closest('select,label'))e.currentTarget.parentElement?.removeAttribute('open')}}>
+            <StopDaySelect stop={stop} days={days} onMove={onMoveDay}/>
             <button onClick={()=>onMap(stop)}>在地图上看</button>
             {stop.nav && <a href={pickNavUrl(stop.nav,navigator.userAgent)} target="_blank" rel="noopener noreferrer">导航</a>}
             <button disabled={i===0} onClick={()=>onMove(stop,-1)} aria-label={`上移 ${stop.name}`}>上移</button>
@@ -93,7 +96,7 @@ export function MobileTripSheet({title,onClose,children}:{title:string;onClose:(
   useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current)},[])
   useEffect(()=>{
     const previous=document.activeElement as HTMLElement|null
-    panel.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    panel.current?.querySelector<HTMLButtonElement>('button')?.focus({preventScroll:true})
     const key=(e:KeyboardEvent)=>{
       const top=[...document.querySelectorAll('[role=dialog],.modal-mask')].filter(el=>el.getClientRects().length).at(-1)
       if(top && top!==panel.current && !panel.current?.contains(top)) return

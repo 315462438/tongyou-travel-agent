@@ -55,12 +55,13 @@ final class API {
     }
 
     func request(_ method: String, _ path: String, query: [String: String] = [:], items: [URLQueryItem] = [],
-                 body: Any? = nil) async throws -> Data {
+                 body: Any? = nil, timeout: TimeInterval? = nil) async throws -> Data {
         var components = URLComponents(url: API.base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         let all = query.map { URLQueryItem(name: $0.key, value: $0.value) } + items
         if !all.isEmpty { components.queryItems = all }
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
+        if let timeout { request.timeoutInterval = timeout }
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -97,6 +98,7 @@ final class API {
             await MainActor.run { self.onUnauthorized?() }
             throw APIError.unauthorized
         }
+        if status == 409, let conflict = TripStopConflict.parse(data) { throw conflict }
         guard (200..<300).contains(status) else { throw APIError.server(status, Self.message(from: data, status: status)) }
         return data
     }

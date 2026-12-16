@@ -139,6 +139,14 @@ def client(monkeypatch):
     return TestClient(app), current
 
 
+def test_trip_list_includes_start_date(client):
+    c, _ = client
+    c.post("/api/trips", json={"title": "跨年", "start_date": "2026-12-31"})
+    c.post("/api/trips", json={"title": "日期未定"})
+    trips = c.get("/api/trips").json()
+    assert {t["title"]: t["start_date"] for t in trips} == {"跨年": "2026-12-31", "日期未定": ""}
+
+
 def test_trip_collaboration_flow(client):
     c, current = client
     # alice 建行程 + 加点

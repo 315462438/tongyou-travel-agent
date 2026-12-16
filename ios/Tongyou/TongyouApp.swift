@@ -13,12 +13,13 @@ struct TongyouApp: App {
                 .environment(session)
                 .environment(router)
                 .tint(Palette.sky)
-                .preferredColorScheme(AppAppearance(rawValue: appearance)?.scheme)
+                .preferredColorScheme(session.state == .signedIn && router.tab == .footprints && !router.aiOpen ? .dark : AppAppearance(rawValue: appearance)?.scheme)
         }
     }
 }
 
 struct RootView: View {
+    @State private var footprintsLoaded = false
     @Environment(AppSession.self) private var session
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,12 +54,20 @@ struct RootView: View {
                         LedgerView().opacity(router.tab == .ledger ? 1 : 0)
                             .allowsHitTesting(router.tab == .ledger).accessibilityHidden(router.tab != .ledger)
                             .zIndex(router.tab == .ledger ? 1 : 0)
+                        if footprintsLoaded || router.tab == .footprints {
+                            FootprintsView().opacity(router.tab == .footprints ? 1 : 0)
+                                .allowsHitTesting(router.tab == .footprints).accessibilityHidden(router.tab != .footprints)
+                                .zIndex(router.tab == .footprints ? 1 : 0)
+                        }
                         MeView(isRoot: true).opacity(router.tab == .me ? 1 : 0)
                             .allowsHitTesting(router.tab == .me).accessibilityHidden(router.tab != .me)
                             .zIndex(router.tab == .me ? 1 : 0)
                     }
                     .safeAreaInset(edge: .bottom) {
-                        if !router.keyboardOpen && !router.dockHidden { JourneyDock() }
+                        if !router.keyboardOpen && !router.dockHidden {
+                            if router.tab == .footprints { JourneyDock().environment(\.colorScheme, .dark) }
+                            else { JourneyDock() }
+                        }
                     }
                     .allowsHitTesting(!router.aiOpen)
                     .accessibilityHidden(router.aiOpen)
@@ -83,6 +92,7 @@ struct RootView: View {
         .animation(.easeOut(duration: 0.3), value: session.state)
         .task { await session.restore() }
         .onChange(of: session.account?.username, initial: true) { _, username in router.configurePet(username: username) }
+        .onChange(of: router.tab) { _, tab in if tab == .footprints { footprintsLoaded = true } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in router.keyboardOpen = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in router.keyboardOpen = false }
         .onChange(of: router.aiOpen) { _, open in
@@ -135,11 +145,13 @@ struct JourneyDock: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var selection
+    private var selectedColor: Color { router.tab == .footprints ? Color(red: 0.5, green: 0.88, blue: 1) : Palette.sky }
     var body: some View {
         HStack(alignment: .bottom, spacing: 12) {
             if router.petPreferences.side == "left" { PetCompanionButton() }
             HStack(spacing: 2) {
                 item("旅行", icon: "map", tab: .home)
+                item("足迹", icon: "globe.asia.australia", tab: .footprints)
                 item("记账", icon: "creditcard", tab: .ledger)
                 item("我的", icon: "person", tab: .me)
             }
@@ -159,12 +171,12 @@ struct JourneyDock: View {
                 Image(systemName: router.tab == tab ? icon + ".fill" : icon).font(.system(size: 21))
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .symbolEffect(.bounce, options: .speed(1.4), value: reduceMotion ? false : router.tab == tab)
-                Text(title).font(.caption2)
+                Text(title).font(.caption)
             }
                 .frame(maxWidth: .infinity).frame(height: 50).contentShape(Capsule())
-                .foregroundStyle(router.tab == tab ? Palette.sky : .secondary)
+                .foregroundStyle(router.tab == tab ? selectedColor : .secondary)
                 .background {
-                    if router.tab == tab { Capsule().fill(Palette.sky.opacity(0.12)).matchedGeometryEffect(id: "selection", in: selection) }
+                    if router.tab == tab { Capsule().fill(selectedColor.opacity(0.12)).matchedGeometryEffect(id: "selection", in: selection) }
                 }
         }
         .buttonStyle(.plain).accessibilityAddTraits(router.tab == tab ? .isSelected : [])

@@ -102,7 +102,7 @@ def guide_material(name, content, meta_json):
     if len(wanted) >= 2:
         for block in (content or "").split("\n\n"):
             if wanted in norm(block):
-                excerpt = block[:900]
+                excerpt = _matching_table_excerpt(wanted, block) or block[:900]
                 break
     photos = []
     try:
@@ -117,3 +117,20 @@ def guide_material(name, content, meta_json):
     except (ValueError, TypeError):
         pass
     return excerpt, photos[:8]
+
+
+def _matching_table_excerpt(wanted, block):
+    """Keep Markdown table structure and the matching stop's row, not the whole day's table."""
+    lines = block.splitlines()
+    for index in range(len(lines) - 2):
+        header, divider = lines[index:index + 2]
+        cells = divider.strip().strip("|").split("|")
+        if "|" not in header or len(cells) < 2 or not all(re.fullmatch(r"\s*:?-{3,}:?\s*", cell) for cell in cells):
+            continue
+        for row in lines[index + 2:]:
+            if "|" not in row or not row.strip():
+                break
+            if wanted in norm(row):
+                # A complete row avoids truncating a pipe table halfway through a cell.
+                return "\n".join((header, divider, row))
+    return ""

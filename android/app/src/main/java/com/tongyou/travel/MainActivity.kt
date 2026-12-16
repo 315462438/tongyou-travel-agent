@@ -171,25 +171,21 @@ class MainActivity : ComponentActivity() {
     val pill = androidx.compose.foundation.shape.RoundedCornerShape(32.dp)
     fun go(target: String, id: String?) {
         navigation.navigate(when (target) {
+            "resumeChat" -> { chat.open(id); "chat" }
             "createTrip" -> "trips/new"
             "trips" -> if (id.isNullOrBlank()) "trips" else "trip/$id"
             else -> target
         }) { launchSingleTop = true }
     }
     Scaffold(modifier = Modifier.safeDrawingPadding(), containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        // One floating row, as on the web client: a three-item pill and the AI entry beside it.
-        bottomBar = { if (!inChat) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).height(64.dp).clip(pill).glassBar(haze).border(1.dp, MaterialTheme.colorScheme.outlineVariant, pill).padding(6.dp)) {
+        bottomBar = { if (!inChat) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth().clip(pill).glassBar(haze)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, pill).padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 TabItem("旅行", Icons.Outlined.Map, route == "home") { navigation.popBackStack("home", false) }
                 TabItem("记账", Icons.Outlined.CreditCard, route == "ledger") { navigation.navigate("ledger") { popUpTo("home"); launchSingleTop = true } }
                 TabItem("我的", Icons.Outlined.PersonOutline, route == "me") { navigation.navigate("me") { popUpTo("home"); launchSingleTop = true } }
-            }
-            Row(Modifier.height(64.dp).clip(pill).background(MaterialTheme.colorScheme.primary)
-                .clickable { navigation.navigate("chat") { launchSingleTop = true } }.padding(horizontal = 20.dp).testTag("open-ai"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.onPrimary)
-                Text("问 AI", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleMedium)
+                TabItem("问 AI", Icons.Outlined.AutoAwesome, false, Modifier.testTag("open-ai")) { go("chat", null) }
             }
         } }, contentWindowInsets = WindowInsets(0)) { padding ->
         // The page is the blur source and runs under the bar; lists pad themselves with LocalBottomInset.
@@ -213,6 +209,7 @@ class MainActivity : ComponentActivity() {
             )) { stack -> TripDetailScreen(api, stack.arguments?.getString("id").orEmpty(), session.account?.get("username").string(),
                 { navigation.popBackStack() }, external, notification = if (stack.arguments?.getString("notification") == "poll") TripNotification(
                     stack.arguments?.getString("id").orEmpty(), stack.arguments?.getInt("day")?.takeIf { it > 0 }, stack.arguments?.getString("poll")?.ifBlank { null }) else null) { navigation.navigate("ledger") { launchSingleTop = true } } }
+            composable("footprints") { FootprintsScreen(api, { navigation.popBackStack() }, { id -> navigation.navigate("trip/$id") }) }
             composable("friends") { FriendsScreen(api) { navigation.popBackStack() } }
             composable("history") { HistoryScreen(api, { navigation.popBackStack() }) { id -> chat.open(id); navigation.navigate("chat") { popUpTo("home"); launchSingleTop = true } } }
             composable("notifications") { NotificationsScreen(api, { navigation.popBackStack() }) { kind, id, poll ->
@@ -251,7 +248,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     GlassCard(Modifier.fillMaxWidth()) {
-                        listOf("好友" to "friends", "历史对话" to "history", "通知与公告" to "notifications", "帮助与反馈" to "support").forEachIndexed { i, (label, to) ->
+                        listOf("旅行足迹" to "footprints", "好友" to "friends", "历史对话" to "history", "通知与公告" to "notifications", "帮助与反馈" to "support").forEachIndexed { i, (label, to) ->
                             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             MenuRow(label) { go(to, null) }
                         }
@@ -284,11 +281,11 @@ class MainActivity : ComponentActivity() {
         dismissButton = { TextButton({ logout = false }) { Text("取消") } })
 }
 
-@Composable private fun RowScope.TabItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+@Composable private fun RowScope.TabItem(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.weight(1f).fillMaxHeight().clip(androidx.compose.foundation.shape.RoundedCornerShape(26.dp))
+    Column(modifier.weight(1f).heightIn(min = 52.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(26.dp))
         .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .10f) else androidx.compose.ui.graphics.Color.Transparent)
-        .clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        .clickable(onClick = onClick).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
         Text(label, color = tint, style = MaterialTheme.typography.labelMedium)
     }

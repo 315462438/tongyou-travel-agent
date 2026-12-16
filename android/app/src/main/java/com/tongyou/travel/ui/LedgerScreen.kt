@@ -1,5 +1,6 @@
 package com.tongyou.travel.ui
 
+import android.app.DatePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -15,12 +16,16 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -180,12 +185,17 @@ private suspend fun <T> attempt(error: (String?) -> Unit, block: suspend () -> T
                     }
                 }
             })
-    }, floatingActionButton = {
-        if (canEdit) ExtendedFloatingActionButton(shape = androidx.compose.foundation.shape.CircleShape, elevation = FloatingActionButtonDefaults.elevation(2.dp, 2.dp, 2.dp, 2.dp), onClick = { adding = true }, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-            icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("记一笔") })
+    }, bottomBar = {
+        if (canEdit) Surface {
+            Button({ adding = true }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 48.dp)) {
+                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("记一笔")
+            }
+        }
     }) { padding ->
         val current = book
-        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             error?.let { item { ErrorNotice(it) { reload++ } } }
             if (current == null) { if (error == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }; return@LazyColumn }
             val target = current["target_currency"].string().ifBlank { "CNY" }
@@ -283,49 +293,76 @@ private suspend fun <T> attempt(error: (String?) -> Unit, block: suspend () -> T
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    GlassCard(Modifier.fillMaxWidth()) {
-        Text("一句话记账", style = MaterialTheme.typography.titleMedium)
-        Text("说今天花了什么，我来拆成账单，确认后才记上", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val list = drafts
-        if (list == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(text, { text = it.take(500) }, Modifier.weight(1f), placeholder = { Text("拉面 1200 日元，打车 2800") }, enabled = !busy, maxLines = 3, shape = RoundedCornerShape(16.dp))
-            FilledIconButton({ busy = true; notice = null; scope.launch {
-                attempt({ error = it }) { api.request("POST", "ledger/$id/ai-draft", jsonBody("text" to text.trim(), "today" to LocalDate.now().toString())).obj() }?.let { reply ->
-                    drafts = reply["drafts"].array().map { it.obj() }
-                    if (reply["dropped"].int() > 0) notice = "有 ${reply["dropped"].int()} 处没认出金额，没有列进来。"
-                }
-                busy = false
-            } }, enabled = !busy && text.isNotBlank()) { Icon(Icons.Outlined.AutoAwesome, if (busy) "正在识别" else "识别") }
-        } else {
-            if (list.isEmpty()) Text("都移除了，可以返回重新说一句。", style = MaterialTheme.typography.bodySmall)
-            list.forEachIndexed { index, draft ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(draft["title"].string(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${draft["category"].string()} · ${draft["spent_at"].string()}" + if (draft["currency_guessed"].bool()) " · 币种是推测的" else "",
-                            style = MaterialTheme.typography.bodySmall, color = if (draft["currency_guessed"].bool()) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(draft["amount"].string(), fontWeight = FontWeight.SemiBold)
-                    CurrencyPicker(draft["currency"].string()) { currency ->
-                        drafts = list.toMutableList().also { it[index] = JsonObject(draft + ("currency" to JsonPrimitive(currency)) + ("currency_guessed" to JsonPrimitive(false))) }
-                    }
-                    IconButton({ drafts = list - draft }) { Icon(Icons.Outlined.Close, "移除这一笔") }
-                }
+    var expanded by rememberSaveable(id) { mutableStateOf(false) }
+    val formState = rememberSaveableStateHolder()
+    Surface(shape = RoundedCornerShape(18.dp)) {
+        Column {
+            Row(Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button) { expanded = !expanded }
+                .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                Text("一句话或截图记账", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    if (expanded) "收起" else "展开", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton({ drafts = null; notice = null }, enabled = !busy) { Text("返回修改") }
-                Button({ busy = true; scope.launch {
-                    val entries = JsonArray(list.map { d -> jsonBody("id" to d["id"].string(), "title" to d["title"].string(), "amount" to d["amount"].string(),
-                        "currency" to d["currency"].string(), "category" to d["category"].string(), "spent_at" to d["spent_at"].string(), "note" to d["note"].string()) })
-                    if (attempt({ error = it }) { api.request("POST", "ledger/$id/entries/batch", jsonBody("entries" to entries)) } != null) {
-                        notice = "已记上 ${list.size} 笔。"; drafts = null; text = ""; saved()
+            if (expanded) formState.SaveableStateProvider("inputs") {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val list = drafts
+                    if (list == null) ScreenshotImport(api, "ledger/$id", busy, { busy = it }) { reply -> drafts = reply["drafts"].array().map { it.obj() }; notice = reply["notice"].string(); text = "截图导入" }
+                    if (list == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(text, { text = it.take(500) }, Modifier.weight(1f), placeholder = { Text("拉面 1200 日元，打车 2800") }, enabled = !busy, maxLines = 3, shape = RoundedCornerShape(16.dp))
+                        FilledIconButton({ busy = true; notice = null; scope.launch {
+                            attempt({ error = it }) { api.request("POST", "ledger/$id/ai-draft", jsonBody("text" to text.trim(), "today" to LocalDate.now().toString())).obj() }?.let { reply ->
+                                drafts = reply["drafts"].array().map { it.obj() }
+                                if (reply["dropped"].int() > 0) notice = "有 ${reply["dropped"].int()} 处没认出金额，没有列进来。"
+                            }
+                            busy = false
+                        } }, enabled = !busy && text.isNotBlank()) { Icon(Icons.Outlined.AutoAwesome, if (busy) "正在识别" else "识别") }
+                    } else {
+                        if (list.isEmpty()) Text("都移除了，可以返回重新说一句。", style = MaterialTheme.typography.bodySmall)
+                        list.forEachIndexed { index, draft ->
+                            fun change(key: String, value: String) { drafts = list.toMutableList().also { it[index] = JsonObject(draft + (key to JsonPrimitive(value))) } }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(draft["title"].string(), { change("title", it.take(80)) }, label = { Text("名称") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(draft["amount"].string(), { change("amount", it) }, label = { Text("金额") }, enabled = !busy, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                                    CurrencyPicker(draft["currency"].string().ifBlank { "请选择币种" }, !busy) { change("currency", it) }
+                                }
+                                OutlinedTextField(draft["spent_at"].string(), { change("spent_at", it.take(10)) }, label = { Text("日期 YYYY-MM-DD") }, enabled = !busy)
+                                var categoryOpen by remember { mutableStateOf(false) }
+                                Box { OutlinedButton({ categoryOpen = true }, enabled = !busy) { Text("分类：${draft["category"].string()}") }; DropdownMenu(categoryOpen, { categoryOpen = false }) { LedgerCategories.forEach { category -> DropdownMenuItem({ Text(category) }, { change("category", category); categoryOpen = false }) } } }
+                                OutlinedTextField(draft["note"].string(), { change("note", it.take(500)) }, label = { Text("备注（选填）") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                                TextButton({ drafts = list.filterIndexed { i, _ -> i != index } }, enabled = !busy) { Text("移除这一笔") }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton({ drafts = null; notice = null }, enabled = !busy) { Text("返回修改") }
+                            Button({ busy = true; scope.launch {
+                                val entries = JsonArray(list.map { d -> jsonBody("id" to d["id"].string(), "title" to d["title"].string(), "amount" to d["amount"].string(),
+                                    "currency" to d["currency"].string(), "category" to d["category"].string(), "spent_at" to d["spent_at"].string(), "note" to d["note"].string()) })
+                                if (attempt({ error = it }) { api.request("POST", "ledger/$id/entries/batch", jsonBody("entries" to entries)) } != null) {
+                                    notice = "已记上 ${list.size} 笔。"; drafts = null; text = ""; saved()
+                                }
+                                busy = false
+                            } }, enabled = !busy && list.isNotEmpty() && list.all { validLedgerAmount(it["amount"].string()) != null && it["currency"].string() in LedgerCurrencies && runCatching { LocalDate.parse(it["spent_at"].string()) }.isSuccess }) { Text(if (busy) "正在记账…" else "确认记上 ${list.size} 笔") }
+                        }
                     }
-                    busy = false
-                } }, enabled = !busy && list.isNotEmpty() && list.all { validLedgerAmount(it["amount"].string()) != null }) { Text(if (busy) "正在记账…" else "确认记上 ${list.size} 笔") }
+                    notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                }
             }
         }
-        notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable private fun EntryChoiceRow(label: String, value: String, enabled: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -337,29 +374,56 @@ private suspend fun <T> attempt(error: (String?) -> Unit, block: suspend () -> T
     var category by rememberSaveable { mutableStateOf(entry?.get("category").string().ifBlank { "餐饮" }) }
     var day by rememberSaveable { mutableStateOf(entry?.get("spent_at").string().ifBlank { LocalDate.now().toString() }) }
     var note by rememberSaveable { mutableStateOf(entry?.get("note").string()) }
+    var showDetails by rememberSaveable { mutableStateOf(title.isNotBlank() || note.isNotBlank()) }
+    var showCategories by remember { mutableStateOf(false) }
+    var showCalendar by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val requestId = rememberSaveable { UUID.randomUUID().toString() }     // 重试同一次提交不会记成两笔
     val scope = rememberCoroutineScope()
     SheetDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(if (entry == null) "记一笔" else "修改账单") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(amount, { amount = it }, Modifier.weight(1f), label = { Text("金额") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), enabled = !busy)
-                CurrencyPicker(currency, !busy) { currency = it }
+        val focus = LocalFocusManager.current
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(shape = RoundedCornerShape(16.dp)) {
+                Column {
+                    TextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text("金额") },
+                        placeholder = { Text("0.00") }, textStyle = MaterialTheme.typography.headlineMedium,
+                        singleLine = true, enabled = !busy,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        trailingIcon = { CurrencyPicker(currency, !busy) { currency = it } },
+                        colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedIndicatorColor = MaterialTheme.colorScheme.outlineVariant))
+                    Box {
+                        EntryChoiceRow("分类", category, !busy) { focus.clearFocus(); showCategories = true }
+                        DropdownMenu(showCategories, { showCategories = false }) {
+                            LedgerCategories.forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = { category = option; showCategories = false },
+                                    trailingIcon = { if (category == option) Icon(Icons.Outlined.Check, null) })
+                            }
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    EntryChoiceRow("日期", day, !busy) { focus.clearFocus(); showCalendar = true }
+                }
             }
-            OutlinedTextField(title, { title = it.take(80) }, Modifier.fillMaxWidth(), label = { Text("花在什么上（可不填）") }, singleLine = true, enabled = !busy)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LedgerCategories.forEach { FilterChip(category == it, { category = it }, { Text(it) }, enabled = !busy) }
+            TextButton({ showDetails = !showDetails }, enabled = !busy) {
+                Icon(if (showDetails) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+                Text(if (showDetails) "收起说明和备注" else "说明和备注（选填）")
             }
-            OutlinedTextField(day, { day = it.take(10) }, Modifier.fillMaxWidth(), label = { Text("日期（如 2026-11-10）") }, singleLine = true, enabled = !busy)
-            OutlinedTextField(note, { note = it.take(500) }, Modifier.fillMaxWidth(), label = { Text("备注（可不填）") }, maxLines = 3, enabled = !busy)
+            if (showDetails) {
+                OutlinedTextField(title, { title = it.take(80) }, Modifier.fillMaxWidth(), label = { Text("花在什么上") },
+                    singleLine = true, enabled = !busy, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
+                OutlinedTextField(note, { note = it.take(500) }, Modifier.fillMaxWidth(), label = { Text("备注") },
+                    maxLines = 3, enabled = !busy)
+            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             if (entry != null) TextButton({ remove(entry) }, enabled = !busy, contentPadding = PaddingValues(0.dp)) { Text("删除这笔账单", color = MaterialTheme.colorScheme.error) }
         }
     }, confirmButton = { TextButton({
         val clean = validLedgerAmount(amount)
         if (clean == null) { error = "请输入大于 0、最多两位小数的金额"; return@TextButton }
-        if (runCatching { LocalDate.parse(day) }.isFailure) { error = "日期格式是 2026-11-10 这样"; return@TextButton }
+        if (runCatching { LocalDate.parse(day) }.isFailure) { error = "请重新选择日期"; return@TextButton }
         busy = true
         scope.launch {
             val done = attempt({ error = it }) { api.request(if (entry == null) "POST" else "PATCH", "ledger/$id/entries" + (entry?.let { "/${it["id"].string()}" } ?: ""),
@@ -367,8 +431,21 @@ private suspend fun <T> attempt(error: (String?) -> Unit, block: suspend () -> T
                     "note" to note.trim(), "version" to (entry?.get("version") as? JsonPrimitive)?.intOrNull)) }
             busy = false; if (done != null) saved()
         }
-    }, enabled = !busy) { Text(if (busy) "正在保存…" else "保存") } },
+    }, enabled = !busy && amount.isNotBlank()) { Text(if (busy) "保存中" else "保存") } },
         dismissButton = { TextButton(dismiss, enabled = !busy) { Text("取消") } })
+    if (showCalendar) {
+        val context = LocalContext.current
+        val theme = if (LocalDarkTheme.current) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
+        DisposableEffect(context, theme) {
+            val initial = runCatching { LocalDate.parse(day) }.getOrDefault(LocalDate.now())
+            val picker = DatePickerDialog(context, theme, { _, year, month, date ->
+                day = LocalDate.of(year, month + 1, date).toString()
+            }, initial.year, initial.monthValue - 1, initial.dayOfMonth)
+            picker.setOnDismissListener { showCalendar = false }
+            picker.show()
+            onDispose { picker.setOnDismissListener(null); picker.dismiss() }
+        }
+    }
 }
 
 @Composable private fun MembersDialog(api: TravelService, id: String, owner: Boolean, dismiss: () -> Unit) {

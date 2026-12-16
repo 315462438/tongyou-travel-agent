@@ -71,20 +71,23 @@ export default function TripMap({
     // AMap uses top, bottom, left, right (not CSS clockwise order).
     return [65, Math.min(panel?.getBoundingClientRect().height ?? 0, el.clientHeight - 150) + 20, 28, 28]
   }
-  function fit() {
+  function fit(animate = false) {
     const id=focusRef.current
     const overlays=id?overlaysRef.current.filter(x=>x.__stopId===id):overlaysRef.current
-    if(overlays.length)mapRef.current?.setFitView(overlays,true,padding(),id?15:17)
+    const immediate = !animate || matchMedia('(prefers-reduced-motion: reduce)').matches
+    if(overlays.length)mapRef.current?.setFitView(overlays,immediate,padding(),id?15:17)
   }
   useEffect(() => {
     const board = divRef.current?.closest('.trip-map-canvas.compact-trip-board')
     const panel = board?.querySelector('.trip-workspace-scroll[data-workspace="day"]')
     if (!panel) return
+    let timer = 0
     const observer = new ResizeObserver(() => {
-      fit()
+      clearTimeout(timer)
+      if (!panel.hasAttribute('data-dragging')) timer = window.setTimeout(() => fit(true), 70)
     })
     observer.observe(panel)
-    return () => observer.disconnect()
+    return () => { observer.disconnect(); clearTimeout(timer) }
   }, [mapReady])
 
   // 初始化地图（一次）
@@ -155,19 +158,22 @@ export default function TripMap({
         offset: new AMap.Pixel(-13, -13),
       })
       marker.__stopId = s.id
+      marker.__button = button
       map.add(marker)
       overlaysRef.current.push(marker)
     }
-    // immediately=true：瞬时定位不做动画，避免每次重绘的缩放动画互相打架造成抖动
-    if (path.length) fit()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, mapReady])
 
   // 点卡片 → 地图平滑移过去（只在 focusId 变化时，不随父组件重渲染反复触发）
+  const lastFocus = useRef(focusId)
   useEffect(() => {
-    const map = mapRef.current
-    if (!map) return
-    fit()
+    if (!mapRef.current) return
+    for (const overlay of overlaysRef.current) {
+      overlay.__button?.setAttribute('aria-pressed', String(overlay.__stopId === focusId))
+    }
+    fit(lastFocus.current !== focusId)
+    lastFocus.current = focusId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId, mapReady, sig])
 

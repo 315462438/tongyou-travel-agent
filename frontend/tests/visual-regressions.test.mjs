@@ -566,9 +566,10 @@ test('攻略后主动给「接下来」，不再把入口埋在小按钮堆里',
   assert.match(home, /className="next-steps"/)
   assert.match(home, /接下来/)
   assert.match(home, /日期定了？排到每一天/)
-  assert.match(home, /叫上同行的人一起改/)
+  assert.match(home, /保存为我的行程/)
+  assert.match(home, /<SaveGuide [\s\S]*?<GuideBody content=/)
   assert.match(home, /生成手账海报<\/b>|>\{clicked \? '手账生成中…' : '生成手账海报'\}</)
-  // 三张卡必须是卡片形态而不是又一排小按钮
+  // 保存入口前置，其余下一步操作仍以卡片展示
   assert.match(css, /\.next-step-card \{[\s\S]*?flex-direction: column/)
   assert.match(css, /\.next-steps-grid \{[\s\S]*?grid-template-columns/)
 })
@@ -674,4 +675,32 @@ test('连接面板：「包含的操作」列出真实工具名（Phase 109）',
   assert.match(home, /className="conn-ops"/)
   assert.match(home, /\{detail\.operations\.length > 0 && \(/)
   assert.match(home, /className="conn-op-tool"/)
+})
+
+test('行程详情减负与交互动效：自动折叠、日期条重算、雪景静默与语义无障碍', () => {
+  const read = (rel) => readFileSync(fileURLToPath(new URL(`../${rel}`, import.meta.url)), 'utf8')
+  const quickAdd = read('src/components/TripQuickAdd.tsx')
+  const winterSnow = read('src/components/WinterSnow.tsx')
+  const tripFocus = read('src/pages/TripFocus.css')
+  const panelHandle = read('src/components/TripPanelHandle.tsx')
+  const motion = read('src/journeyMotion.ts')
+
+  // TripQuickAdd 在用户未手动切换前随 compact 变化同步折叠态
+  assert.match(quickAdd, /if\(!touched\.current && !draft && !busy && !text\.trim\(\)\) setExpanded\(!compact\)/)
+  // TripDayStrip 在出发日期变化后重新对齐 --day-x
+  assert.match(trips, /const dateKey = days\.map\(date\)\.join\('\|'\)/)
+  assert.match(trips, /\[selected, days\.length, dateKey\]/)
+  // 切回每日行程不用孤立 role="tab"
+  assert.doesNotMatch(trips, /role="tab"[^>]*>每日行程</)
+  // 详情加载阶段即隐藏雪景与底栏，避免闪现；窄屏清除左边框
+  assert.match(trips, /trip-board-active/)
+  assert.match(tripFocus, /:is\(\.trip-board-active, \.trip-map-canvas\)/)
+  assert.match(tripFocus, /border-left:0;\s*border-bottom:1px solid var\(--trip-line\)/)
+  // 雪景隐藏时暂停 scroll/pointer/rescan/frame 工作
+  assert.match(winterSnow, /if \(!st \|\| !canvas\.clientWidth\)/)
+  assert.match(winterSnow, /if \(document\.hidden \|\| !canvas\.clientWidth\) return/)
+  assert.match(winterSnow, /const onScroll = \(\) => \{\s*if \(!canvas\.clientWidth\) return/)
+  // 面板档位在矮屏下受 high 封顶；转场代际不依赖异步赋值顺序
+  assert.match(panelHandle, /const high = Math\.max\(0, Math\.min\(size - 100, size \* \.83\)\)/)
+  assert.match(motion, /const id = \+\+seq/)
 })

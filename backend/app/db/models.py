@@ -800,3 +800,23 @@ class TravelSourcePage(Base):
     full_text: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, index=True)
+
+
+class TravelFootprint(Base):
+    """Personal confirmed visits. Trip deletion only detaches the source."""
+    __tablename__ = "travel_footprint"
+    __table_args__ = (UniqueConstraint("user_id", "city_key", "visited_on", name="uq_footprint_visit"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("travel_user.id", ondelete="CASCADE"), index=True)
+    city_key: Mapped[str] = mapped_column(String(200))
+    city: Mapped[str] = mapped_column(String(100))
+    country_code: Mapped[str] = mapped_column(String(2))
+    country: Mapped[str] = mapped_column(String(100))
+    region: Mapped[str] = mapped_column(String(100))
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    visited_on: Mapped[str] = mapped_column(String(10))
+    note: Mapped[str] = mapped_column(String(500), default="")
+    trip_id: Mapped[str | None] = mapped_column(ForeignKey("travel_trip.id", ondelete="SET NULL"), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(default=_now)

@@ -280,6 +280,18 @@ private struct AssistantRow: View {
             }
             .tint(.secondary)
         }
+        if !message.streaming && message.isGuide {
+            Button {
+                if let id = message.importedTripID { openTrip = TripRef(id: id); return }
+                importing = true
+                Task {
+                    defer { importing = false }
+                    if let id = await store.importTrip(messageID: message.id) { openTrip = TripRef(id: id) }
+                }
+            } label: {
+                Label(importing ? "保存中…" : message.importedTripID == nil ? "保存为我的行程" : "打开我的行程", systemImage: "map")
+            }.buttonStyle(.glassProminent).disabled(importing || (store.running && message.importedTripID == nil))
+        }
         if message.content.isEmpty && message.streaming {
             Label("正在生成…", systemImage: "ellipsis").font(.subheadline).foregroundStyle(.secondary).symbolEffect(.variableColor.iterative)
         } else {
@@ -330,17 +342,6 @@ private struct AssistantRow: View {
                         .disabled(store.running)
                     Button { store.requestExtra("poster", messageID: message.id) } label: { Label("手账海报", systemImage: "photo.on.rectangle.angled") }
                         .disabled(store.running)
-                    Button {
-                        if let id = message.importedTripID { openTrip = TripRef(id: id); return }
-                        importing = true
-                        Task {
-                            if let id = await store.importTrip(messageID: message.id) { openTrip = TripRef(id: id) }
-                            importing = false
-                        }
-                    } label: {
-                        Label(message.importedTripID == nil ? "转成协同行程" : "打开协同行程", systemImage: "map")
-                    }
-                    .disabled(importing)
                 }
                 .font(.footnote.weight(.medium))
                 .buttonStyle(.glass)
@@ -398,6 +399,7 @@ private struct ThinkingPanel: View {
 // MARK: Composer
 
 struct Composer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var text: String
     @Binding var deep: Bool
     @Binding var webSearch: Bool
@@ -474,9 +476,13 @@ struct Composer: View {
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 44, height: 44)
-                            .contentTransition(.symbolEffect(.replace))
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            .scaleEffect(running || canSend ? 1 : 0.84)
                     }
                     .glassEffect(.regular.tint((running || canSend) ? Palette.sky : .gray.opacity(0.5)).interactive(), in: .circle)
+                    .accessibilityLabel(running ? "停止生成" : "发送")
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: canSend)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: running)
                     .disabled(!running && !canSend)
                 }
             }

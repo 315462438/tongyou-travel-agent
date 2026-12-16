@@ -7,6 +7,7 @@ struct HomeView: View {
     @State private var trips: [TripSummary] = []
     @State private var cities = ["杭州", "平潭岛", "武功山", "武汉"]
     @State private var covers: [String: String] = [:]
+    @State private var recent: ConversationSummary?
     @State private var loading = true
     @State private var error: String?
     @State private var showAll = false
@@ -25,10 +26,7 @@ struct HomeView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("\(session.account?.displayName ?? "朋友")，下一站去哪儿？").font(.subheadline).foregroundStyle(.secondary)
-                        Text("把期待，\n变成一段旅行。").font(.largeTitle.weight(.semibold))
-                    }.padding(.top, 16)
+                    Text("\(session.account?.displayName ?? "朋友")，你好").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     if let today { todayCard(today) }
                     HStack(spacing: 12) {
                         Button { creating = true } label: { Label("新建旅行", systemImage: "plus").frame(minHeight: 32) }.buttonStyle(.glassProminent)
@@ -41,19 +39,22 @@ struct HomeView: View {
                         else if let error {
                             VStack(spacing: 12) { Text(error).font(.subheadline); Button("重新加载") { Task { await load() } } }.padding()
                         } else if trips.isEmpty {
-                            VStack(spacing: 12) {
-                                Image(systemName: "book.closed").font(.system(size: 42)).foregroundStyle(Palette.sky).rotationEffect(.degrees(-8))
-                                Text("第一本旅行册，等你翻开").font(.headline)
-                                Text("先选一个目的地，慢慢安排每一天。").font(.subheadline).foregroundStyle(.secondary)
-                                Button("一起想想去哪儿 ↗") { ask("帮我规划一次轻松的周末旅行") }.buttonStyle(.glass)
-                            }.frame(maxWidth: .infinity).padding(24).glassCard(cornerRadius: 24)
+                            Button { ask("帮我规划一次轻松的周末旅行") } label: {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    Text("第一本旅行册，等你翻开").font(.headline)
+                                    Text("一起想想去哪儿 ↗").font(.subheadline)
+                                }.foregroundStyle(.white).padding(20)
+                                    .frame(maxWidth: .infinity, minHeight: 190, alignment: .bottomLeading)
+                                    .background { AlbumPhoto(url: nil, index: 0) }
+                                    .clipShape(.rect(cornerRadius: 20))
+                            }.buttonStyle(TravelPressStyle())
                         } else {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 14) {
                                     ForEach(Array(trips.prefix(4).enumerated()), id: \.element.id) { index, trip in
                                         NavigationLink(value: TripRef(id: trip.id)) {
-                                            TravelBookCard(trip: trip, index: index)
-                                                .containerRelativeFrame(.horizontal) { width, _ in width * 0.86 }
+                                            TravelBookCard(trip: trip, index: index, cover: covers[trip.coverCity])
+                                                .containerRelativeFrame(.horizontal) { width, _ in trips.count == 1 ? width : width * 0.86 }
                                                 .matchedTransitionSource(id: trip.id, in: transition)
                                         }.buttonStyle(TravelPressStyle())
                                     }
@@ -62,16 +63,27 @@ struct HomeView: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 14) {
+                        if let recent {
+                            Button {
+                                router.petChatRequest = PetChatRoute(id: recent.id, title: recent.title)
+                                router.aiOpen = true
+                            } label: {
+                                HStack {
+                                    Label("继续规划", systemImage: "message")
+                                    Text(recent.title).foregroundStyle(.secondary).lineLimit(1)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                }.font(.subheadline).frame(minHeight: 44)
+                            }
+                        }
                         Text("下一站灵感").font(.title3.weight(.semibold))
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 14) {
-                                ForEach(cities.prefix(4), id: \.self) { city in
+                                ForEach(Array(cities.prefix(4).enumerated()), id: \.element) { index, city in
                                     Button { ask("我想去\(city)，帮我规划一次旅行") } label: {
                                         ZStack(alignment: .bottomLeading) {
-                                            RoundedRectangle(cornerRadius: 22).fill(Palette.sky.opacity(0.16))
-                                            RemoteImage(path: covers[city].map(API.proxied)).frame(width: 220, height: 150).clipped()
-                                            LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
-                                            VStack(alignment: .leading, spacing: 4) { Text(city).font(.headline); Text("留一点时间，去看看").font(.caption) }.foregroundStyle(.white).padding(16)
+                                            AlbumPhoto(url: covers[city], index: index + 2)
+                                            Text(city).font(.headline).foregroundStyle(.white).padding(16)
                                         }.frame(width: 220, height: 150).clipShape(.rect(cornerRadius: 22))
                                     }.buttonStyle(TravelPressStyle())
                                 }
@@ -101,7 +113,13 @@ struct HomeView: View {
             .onChange(of: router.openTripID, initial: true) { _, id in
                 if let id { path.append(TripRef(id: id)); router.openTripID = nil }
             }
-            .task { await load(); await loadInspiration(); await loadUnread() }
+            .task { await load(); await loadUnread() }
+            .task(id: trips.prefix(4).map(\.coverCity)) { await loadInspiration() }
+            .task(id: router.aiOpen) {
+                guard !router.aiOpen else { return }
+                recent = try? await API.shared.get("chat/conversations", as: [ConversationSummary].self).first
+                if !loading { await load() }
+            }
             .refreshable { await load() }
         }
         .onChange(of: path.count) { _, count in router.travelDetailOpen = count > 0 }
@@ -161,14 +179,14 @@ struct HomeView: View {
         defer { busy = false }
         do {
             struct Created: Decodable { var id: String }
-            let day = startDate.formatted(.iso8601.year().month().day().dateSeparator(.dash))
+            let day = AlbumDate.day(startDate)
             let result = try await API.shared.post("trips", body: ["title": title, "days": 2, "start_date": hasDate ? String(day.prefix(10)) : ""], as: Created.self)
             Haptics.success()
             creating = false; title = ""; hasDate = false; await load(); path.append(TripRef(id: result.id))
         } catch { Haptics.error(); self.error = error.localizedDescription }
     }
     private func load() async {
-        let date = Date().formatted(.iso8601.year().month().day().dateSeparator(.dash).timeZone(separator: .omitted))
+        let date = AlbumDate.day(Date())
         struct Today: Decodable { var trip: TodayTrip? }
         today = (try? await API.shared.get("trips/today", query: ["date": String(date.prefix(10))], as: Today.self))?.trip
         do { trips = try await API.shared.get("trips", as: [TripSummary].self); error = nil }
@@ -186,28 +204,64 @@ struct HomeView: View {
         struct Inspiration: Decodable { var trending: [String] }
         if let data = try? await API.shared.get("onboarding", as: Inspiration.self), !data.trending.isEmpty { cities = data.trending }
         struct Covers: Decodable { var covers: [String: String] }
-        if let data = try? await API.shared.request("GET", "onboarding/covers", items: cities.prefix(4).map { URLQueryItem(name: "destinations", value: $0) }),
-           let reply = try? API.shared.decode(Covers.self, data) { covers = reply.covers }
+        let places = Set(trips.prefix(4).map(\.coverCity) + cities.prefix(4)).filter { !$0.isEmpty }
+        let names = places.sorted()
+        for offset in stride(from: 0, to: names.count, by: 5) {
+            let query = names.dropFirst(offset).prefix(5).map { URLQueryItem(name: "destinations", value: $0) }
+            if let data = try? await API.shared.request("GET", "onboarding/covers", items: query),
+               let reply = try? API.shared.decode(Covers.self, data), !Task.isCancelled {
+                covers.merge(reply.covers) { _, new in new }
+            }
+        }
+    }
+}
+
+private extension TripSummary {
+    var coverCity: String {
+        String((destination ?? "").components(separatedBy: CharacterSet(charactersIn: "、,，→/;；")).first?.trimmingCharacters(in: .whitespacesAndNewlines).prefix(12) ?? "")
+    }
+}
+
+private struct AlbumPhoto: View {
+    let url: String?
+    let index: Int
+    @State private var image: UIImage?
+    private static let names = ["1476514525535-07fb3b4ae5f1", "1507525428034-b723cf961d3e", "1469474968028-56623f02e42e", "1436491865332-7a61a109cc05"]
+    var body: some View {
+        GeometryReader { bounds in
+            ZStack {
+                Color.black.opacity(0.6)
+                if let image { Image(uiImage: image).resizable().scaledToFill() }
+                LinearGradient(colors: [.clear, .black.opacity(0.74)], startPoint: .top, endPoint: .bottom)
+            }.frame(width: bounds.size.width, height: bounds.size.height).clipped()
+        }.task(id: url) {
+            image = UIImage(named: "travel-" + Self.names[index % 4] + ".webp")
+            if let url, let source = ImageCache.url(for: API.proxied(url)),
+               let loaded = await ImageCache.shared.load(source), !Task.isCancelled { image = loaded }
+        }
     }
 }
 
 struct TravelBookCard: View {
     var trip: TripSummary
     var index: Int
-    @Environment(\.colorScheme) private var scheme
-    private var tint: Color { [Color.blue, .green, .orange, .purple][index % 4] }
+    var cover: String?
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack { Text(trip.destination?.isEmpty == false ? trip.destination! : "目的地待定").lineLimit(1); Spacer(); Text("\(trip.days ?? 1) 天") }.font(.caption)
-            HStack { Image(systemName: "location.circle"); Rectangle().fill(tint.opacity(0.25)).frame(height: 1); Image(systemName: "paperplane") }.foregroundStyle(tint).padding(.vertical, 6)
-            Text(trip.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-            HStack { Text(trip.role == "owner" ? "我的行程" : "一起规划"); Spacer(); Text("打开 ↗") }.font(.caption2).foregroundStyle(.secondary)
-        }
-        .padding(20).padding(.leading, 8).frame(maxWidth: .infinity, minHeight: 170, alignment: .leading)
-        .background(tint.opacity(scheme == .dark ? 0.18 : 0.10), in: .rect(cornerRadius: 22))
-        .overlay(alignment: .leading) { Rectangle().fill(tint.opacity(0.14)).frame(width: 1).padding(.leading, 12).padding(.vertical, 8) }
-        .background { RoundedRectangle(cornerRadius: 22).fill(tint.opacity(0.08)).padding(.horizontal, 6).offset(y: 5) }
-        .padding(.bottom, 6)
+        let days = max(1, trip.days ?? 1)
+        let info = AlbumDate.caption(trip.startDate, days: days)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text(info.status)
+                if trip.role != "owner" { Label("一起规划", systemImage: "person.2") }
+            }.font(.caption.weight(.medium)).padding(.horizontal, 10).padding(.vertical, 6).background(.black.opacity(0.55), in: Capsule())
+            Spacer(minLength: 32)
+            Label(trip.coverCity.isEmpty ? "目的地待定" : trip.destination ?? "", systemImage: "mappin").font(.caption).lineLimit(1)
+            Text(trip.title).font(.title3.bold()).lineLimit(2).multilineTextAlignment(.leading)
+            Label("\(info.dates)  ·  \(days) 天", systemImage: "calendar").font(.caption).monospacedDigit()
+        }.foregroundStyle(.white).padding(17)
+            .frame(maxWidth: .infinity, minHeight: 218, alignment: .leading)
+            .background { AlbumPhoto(url: cover, index: index) }
+            .clipShape(.rect(cornerRadius: 20))
     }
 }
 

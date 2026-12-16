@@ -1,4 +1,6 @@
 import { resolvePollNotification, type TripNotificationTarget } from '../tripNotification'
+import { navigateWithMotion } from '../journeyMotion'
+import { ArrowLeft, ArrowUpDown, BedDouble, CalendarDays, ChevronDown, Download, Ellipsis, History, Info, LayoutGrid, Luggage, Minus, Navigation, Pencil, Plus, Sparkles, TriangleAlert, Utensils, Vote, Wallet } from 'lucide-react'
 /** 协同行程规划板（Phase 35-63）：三栏 = Timeline | 每日地图 | AI Copilot。
  * 协同 = 2.5s 轮询（顺带上报 presence）+ 行程群聊；AI 一律提案制（Preview→采纳/拒绝/恢复）。 */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -12,10 +14,15 @@ import TripInvitationPanel from '../components/TripInvitationPanel'
 import { PetMemberWelcome } from '../components/TravelPet'
 import { summaryFromTrip } from '../shareSummary'
 import './TripRouteLayout.css'
+import './TripFocus.css'
 import { MobileTripToolbar, MobileTripOverview, MobileTripTimeline, MobileTripSheet } from './MobileTripWorkspace'
 import { ChatBody, ChatInput } from '../components/ChatInput'
 import Iridescence from '../components/Iridescence'
 import TripMap from '../components/TripMap'
+import TripPanelHandle from '../components/TripPanelHandle'
+import TripQuickAdd from '../components/TripQuickAdd'
+import { InlineStopField, StopDaySelect } from '../components/TripQuickEdit'
+import { guardedEdit, patchTripStop, reverseEdit } from '../tripQuickEdit'
 import PlaceDetails from './PlaceDetails'
 import { useToast } from '../components/toast-context'
 import { API, authFetch } from '../api'
@@ -189,6 +196,38 @@ const TRIP_TOOL_TABS = [
 ] as const
 
 type TripToolTab = (typeof TRIP_TOOL_TABS)[number]['id']
+
+const toolIcons = { food: Utensils, stay: BedDouble, money: Wallet, packing: Luggage, tips: TriangleAlert, polls: Vote, assistant: Sparkles, log: History }
+
+function TripDayStrip({ days, selected, onSelect, date }: {
+  days: number[]; selected: number; onSelect: (day: number) => void; date: (day: number) => string
+}) {
+  const strip = useRef<HTMLElement>(null)
+  const dateKey = days.map(date).join('|')
+  useLayoutEffect(() => {
+    const row = strip.current!
+    const current = row.querySelector<HTMLButtonElement>('button.active')
+    if (!current) return
+    const align = () => {
+      row.style.setProperty('--day-x', current.offsetLeft + 'px')
+      row.style.setProperty('--day-width', current.offsetWidth + 'px')
+      if (current.offsetLeft < row.scrollLeft || current.offsetLeft + current.offsetWidth > row.scrollLeft + row.clientWidth) {
+        row.scrollTo({left: current.offsetLeft + (current.offsetWidth - row.clientWidth) / 2, behavior: 'auto'})
+      }
+    }
+    align()
+    const observer = new ResizeObserver(align)
+    observer.observe(row)
+    observer.observe(current)
+    return () => observer.disconnect()
+  }, [selected, days.length, dateKey])
+  return <nav ref={strip} className="trip-sidebar-days" aria-label="行程日期">
+    {days.map(d => <button key={d} className={selected === d ? 'active' : ''}
+      aria-current={selected === d ? 'date' : undefined} onClick={() => onSelect(d)}>
+      Day {d}{date(d) && <small>{date(d)}</small>}
+    </button>)}
+  </nav>
+}
 
 // PRD 4.5 情境化悬浮按钮：按当前标签变文案
 const FAB_BY_TAB: Partial<Record<TripToolTab, string>> = {
@@ -1311,17 +1350,17 @@ export default function TripsOverlay({
     return () => window.removeEventListener('keydown', close)
   }, [onClose])
   return (
-    <div className={`trips-overlay${boardId === null ? ' trip-list-page' : ''}${layoutMode === 'mobile' ? ' mobile-layout' : ''}`}>
+    <div className={`trips-overlay${boardId === null ? ' trip-list-page' : ' trip-board-active'}${layoutMode === 'mobile' ? ' mobile-layout' : ''}`}>
       {<div className="trips-backdrop">
         <Iridescence color={[0.62, 0.78, 0.98]} speed={0.35} amplitude={0.04} />
       </div>}
-      <div className="trips-head">
+      {boardId === null && <div className="trips-head">
         <strong>🗺️ 协同行程</strong>
         <span className="trips-hint">邀请同伴一起规划，AI 的每个改动都由你们决定采纳与否</span>
         <button className="modal-close" onClick={onClose}>✕</button>
-      </div>
+      </div>}
       {boardId === null ? (
-        <TripList onOpen={setBoardId} mobile={layoutMode === 'mobile'} initialCreate={initialCreate} />
+        <TripList onOpen={id => navigateWithMotion('open', () => setBoardId(id))} mobile={layoutMode === 'mobile'} initialCreate={initialCreate} />
       ) : (
         <TripBoard
           key={boardId}
@@ -1331,7 +1370,7 @@ export default function TripsOverlay({
           mobile={layoutMode === 'mobile'}
           onOpenLedger={onOpenLedger}
           username={username}
-          onBack={() => setBoardId(null)}
+          onBack={() => navigateWithMotion('back', () => setBoardId(null))}
           onOpenConversation={onOpenConversation}
           onAskInChat={onAskInChat}
           openChatSignal={openChatSignal}
@@ -1888,6 +1927,27 @@ function TripBoard({
   onChatRead?: () => void
 }) {
   const compact = mobile
+  const header = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (compact) return
+    const dismiss = (e: Event) => {
+      const open = header.current?.querySelector<HTMLDetailsElement>(':scope > details[open]')
+      if (!open) return
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return
+        open.querySelector('summary')?.focus()
+      } else if (open.contains(e.target as Node)) return
+      open.open = false
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('focusin', dismiss)
+    document.addEventListener('keydown', dismiss)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('focusin', dismiss)
+      document.removeEventListener('keydown', dismiss)
+    }
+  }, [compact])
   const [sharePreview, setSharePreview] = useState(false)
   const [mobileMenu, setMobileMenu] = useState<'more' | 'members' | 'export' | null>(null)
   const [trip, setTrip] = useState<TripDetail | null>(null)
@@ -1917,6 +1977,10 @@ function TripBoard({
   }, [tripId])
   const [flashId, setFlashId] = useState<string | null>(null)
   const [editing, setEditing] = useState<TripStop | null>(null)
+  const [lastMove, setLastMove] = useState<{before: TripStop; after: TripStop} | null>(null)
+  const [moveNotice, setMoveNotice] = useState('')
+  const [movingDay, setMovingDay] = useState(false)
+  const movingDayRef = useRef(false)
   const [addingStopDay, setAddingStopDay] = useState<number | null>(null)
   const [dragOverStopId, setDragOverStopId] = useState<string | null>(null)
   const [editingDayTitle, setEditingDayTitle] = useState<number | null>(null)
@@ -1925,7 +1989,6 @@ function TripBoard({
   const [mapFailed, setMapFailed] = useState(false)  // JS 地图挂了回退静态图
   const [detailStop, setDetailStop] = useState<TripStop | null>(null)
   const [panelLevel, setPanelLevel] = useState(1)
-  const panelDrag = useRef<number | null>(null)
   const [focusStop, setFocusStop] = useState<string | null>(null)
   const [repairingLocations, setRepairingLocations] = useState(false)
   const [optimizingRoute, setOptimizingRoute] = useState(false)
@@ -2653,6 +2716,31 @@ function TripBoard({
   if (trip === null) return <div className="modal-empty">加载中…</div>
 
   const isOwner = trip.members.some((m) => m.username === username && m.role === 'owner')
+  const refreshQuick = () => { updatedRef.current = ''; void load() }
+  const moveToDay = async (stop: TripStop, day: number) => {
+    if (movingDayRef.current || day === stop.day) return
+    movingDayRef.current = true; setMovingDay(true); setMoveNotice('正在移动…')
+    try {
+      const after = await patchTripStop(tripId, stop.id, guardedEdit(stop, {day}))
+      setLastMove({before: stop, after}); setMoveNotice(`「${after.name}」已移到第 ${day} 天`); refreshQuick()
+    } catch (e) {setMoveNotice(e instanceof Error ? e.message : '移动失败'); refreshQuick()}
+    finally {movingDayRef.current = false; setMovingDay(false)}
+  }
+  const undoMove = async () => {
+    if (!lastMove || movingDayRef.current) return
+    movingDayRef.current = true; setMovingDay(true)
+    try {
+      await patchTripStop(tripId, lastMove.after.id, reverseEdit(lastMove.before,lastMove.after,{day:lastMove.after.day}))
+      setLastMove(null);setMoveNotice('已撤销移动');refreshQuick()
+    } catch(e){setMoveNotice(e instanceof Error?e.message:'撤销失败，未覆盖当前安排')}
+    finally{movingDayRef.current=false;setMovingDay(false)}
+  }
+  const quickTools = <>
+    {moveNotice && <div className="trip-quick-move-status" role="status"><span>{moveNotice}</span>{lastMove&&<button type="button" disabled={movingDay} onClick={()=>void undoMove()}>撤销移动</button>}</div>}
+    <TripQuickAdd key={tripId} tripId={tripId} day={selectedDay} days={trip.days}
+      compact={compact || trip.stops.some(s => s.day === selectedDay && isTimelineStop(s))}
+      onAdded={refreshQuick} onExpand={()=>{if(compact)setPanelLevel(2)}}/>
+  </>
   // 工具页按模块保留快捷入口；日程页的添加入口放在表格内，避免右下角重复悬浮按钮遮挡地图。
   const fabLabel = workspaceView === 'tool' ? FAB_BY_TAB[aiTab] : ''
   const days = Array.from(
@@ -2860,8 +2948,8 @@ function TripBoard({
   }
 
   const exportControls = (<>
-        <details className="trip-export-menu" open={compact || undefined}>
-          <summary className="trip-btn">导出攻略</summary>
+        <details name={compact ? undefined : 'trip-toolbar'} className="trip-export-menu" open={compact || undefined}>
+          <summary className="trip-btn" title="导出攻略" aria-label="导出攻略">{compact ? '导出攻略' : <Download size={18}/>}</summary>
           <div className="trip-export-popover">
             <button type="button" onClick={exportToImage}>📸 长图</button>
             <button type="button" onClick={exportPolishedGuide} disabled={exportingDoc}>📄 精致攻略</button>
@@ -2922,7 +3010,7 @@ function TripBoard({
                   setDateEditorOpen((open) => !open)
                 }}
               >
-                {trip.start_date ? `${trip.start_date} 出发` : '+ 设置日期'}
+                {!compact && <CalendarDays size={14}/>}{trip.start_date ? `${trip.start_date} 出发` : '设置日期'}
               </button>
               {dateEditorOpen && (
                 <TripDatePopover anchor={dateAnchor} onClose={() => setDateEditorOpen(false)}>
@@ -2971,8 +3059,8 @@ function TripBoard({
   </>)
   const invitationControls = (<>
         {(isOwner || trip.source_conversation_id) && (
-          <details className="trip-actions-menu" open={compact || undefined}>
-            <summary aria-label="行程操作">••• <span>行程操作</span></summary>
+          <details name={compact ? undefined : 'trip-toolbar'} className="trip-actions-menu" open={compact || undefined}>
+            <summary aria-label="行程操作" title="行程操作"><Ellipsis size={19}/></summary>
             <div className="trip-actions-popover">
               {trip.source_conversation_id && (
                 <button className="trip-action-row" onClick={() => setSourceGuideOpen(true)}>
@@ -3045,29 +3133,38 @@ function TripBoard({
       {compact && workspaceView === 'day' && routeMap}
       <div className="trip-workspace-scroll" data-panel-level={panelLevel} data-workspace={workspaceView}>
       <PetMemberWelcome tripId={trip.id} members={trip.members} username={username} />
-      {!trip.start_date && <StartDateAsk tripId={trip.id} onSave={(date) => call('', 'PATCH', { start_date: date })} />}
-      {compact && workspaceView === 'day' && <div className="trip-panel-handle"
-        onPointerDown={e => {if((e.target as HTMLElement).closest("button"))return;panelDrag.current=e.clientY;e.currentTarget.setPointerCapture(e.pointerId)}}
-        onPointerUp={e => {if(panelDrag.current!=null){const delta=e.clientY-panelDrag.current;if(Math.abs(delta)>24)setPanelLevel(x=>Math.max(0,Math.min(2,x+(delta<0?1:-1))))}panelDrag.current=null}}
-        onPointerCancel={()=>{panelDrag.current=null}}>
-        <i aria-hidden="true"/><span>当天行程</span><button aria-label={panelLevel===2?'收起行程面板':'展开行程面板'} onClick={()=>setPanelLevel(x=>x===2?0:x+1)}>{panelLevel===2?'⌄':'⌃'}</button>
-      </div>}
+      {compact && workspaceView === 'day' && <TripPanelHandle level={panelLevel} change={setPanelLevel} />}
 
-      {!compact && <div className="trip-board-head">
-        <button className="trip-btn" onClick={onBack}>← 返回</button>
-        {exportControls}
-        {onOpenLedger && <button className="trip-btn" onClick={() => onOpenLedger({id: trip.id, title: trip.title})}>旅行账本</button>}
+      {!compact && <div className="trip-board-head" ref={header}>
+        <button className="trip-btn" onClick={onBack} title="返回行程列表" aria-label="返回行程列表"><ArrowLeft size={20}/></button>
         <span className="trip-title-stack">
-          <small className="trip-workspace-eyebrow">一起规划 · 一起出发</small>
-          <strong className="trip-board-title">
-            {trip.title}
-            {dateControl}
-          </strong>
+          <strong className="trip-board-title" title={trip.title}>{trip.title}</strong>
           <span className="trip-board-sub">
-            {trip.destination || '未定目的地'} · {trip.days} 天
+            <span>{trip.destination || '未定目的地'} · {trip.days} 天</span>{dateControl}
           </span>
         </span>
-        {importStatus}
+        {workspaceView === 'tool' && <button type="button" className="trip-btn"
+          onClick={() => {setWorkspaceView('day');setMobilePane('timeline')}}>每日行程</button>}
+        <details className="route-tools" name="trip-toolbar">
+          <summary><LayoutGrid size={16}/>{workspaceView === 'tool' ? TRIP_TOOL_TABS.find(t=>t.id===aiTab)?.label : '旅行工具'}<ChevronDown size={15}/></summary>
+          <nav className="trip-workspace-tabs" aria-label="旅行工具">
+            {TRIP_TOOL_TABS.map(tab => {
+              const Icon = toolIcons[tab.id]
+              const count = tab.id === 'assistant' ? issues.length : tab.id === 'polls' ? pollsWaiting : 0
+              return <button key={tab.id} aria-pressed={workspaceView === 'tool' && aiTab === tab.id} onClick={e=>{
+                const menu = e.currentTarget.closest('details')!
+                menu.open = false
+                menu.querySelector('summary')?.focus()
+                setAiTab(tab.id)
+                setWorkspaceView('tool')
+                setMobilePane('assistant')
+              }}><Icon size={17}/>{tab.label}{count > 0 && <small>{count}</small>}</button>
+            })}
+            <div className="trip-budget-summary"><span>已记录花费</span><strong>¥{actualTotal.toLocaleString()}</strong></div>
+          </nav>
+        </details>
+        {onOpenLedger && <button className="trip-btn" aria-label="旅行账本" title="旅行账本" onClick={() => onOpenLedger({id: trip.id, title: trip.title})}><Wallet size={18}/></button>}
+        {exportControls}
         <span className="trip-members">
           {trip.members.map((m) => (
             <i key={m.username} className={`trip-avatar${m.online ? ' online' : ''}`}
@@ -3086,149 +3183,39 @@ function TripBoard({
         />
         {invitationControls}
       </div>}
+      {!compact && (trip.ai_status || msg) && <div className="route-import-status">{importStatus}</div>}
       {compact && workspaceView === 'day' && <MobileTripOverview trip={trip} days={days} day={selectedDay} dateControl={dateControl} status={importStatus}
         title={getDayTitle(selectedDay) || `第 ${selectedDay} 天`} date={displayTripDayDate(trip,selectedDay)} count={timelineStopsOf(selectedDay).length} located={mapStops.length} aiBusy={aiBusy}
         onDay={d => { setSelectedDay(d); setFocusStop(null) }} onAdd={() => setAddingStopDay(selectedDay)}
         onAI={() => { setAiTab('assistant'); setWorkspaceView('tool'); setMobilePane('assistant') }}
         onTitle={() => { setEditingDayTitle(selectedDay); setDayTitleInput(getDayTitle(selectedDay)) }}
         onMembers={() => setMobileMenu('members')} />}
-      {!compact && <>
-      <nav className="trip-workspace-tabs" aria-label="行程日期与工具导航">
-        <div className="trip-day-nav" role="tablist" aria-label="行程主视图">
-          <button role="tab" aria-selected={workspaceView === 'day'}
-            className={workspaceView === 'day' ? 'active' : ''}
-            onClick={() => { setWorkspaceView('day'); setMobilePane('timeline') }}>
-            每日行程 <small>{trip.days} 天</small>
-          </button>
-        </div>
-        <i className="trip-tabs-divider" aria-hidden="true" />
-        <div className="trip-feature-nav" role="tablist" aria-label="行程工具">
-          <span className="trip-tools-label">旅行工具</span>
-          {TRIP_TOOL_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              role="tab"
-              aria-selected={workspaceView === 'tool' && aiTab === tab.id}
-              className={workspaceView === 'tool' && aiTab === tab.id ? 'active' : ''}
-              onClick={() => {
-                setAiTab(tab.id)
-                setWorkspaceView('tool')
-              }}
-            >
-              <span aria-hidden="true">{tab.icon}</span>{tab.label}
-              {tab.id === 'assistant' && issues.length > 0 ? <small>{issues.length}</small> : null}
-              {tab.id === 'polls' && pollsWaiting > 0 ? <small title="等你投票">{pollsWaiting}</small> : null}
-            </button>
-          ))}
-        </div>
-      </nav>
-
-      <div className="trip-mobile-tabs" role="tablist" aria-label="行程板块">
-        <button
-          role="tab"
-          aria-selected={mobilePane === 'timeline' && workspaceView === 'day'}
-          className={mobilePane === 'timeline' && workspaceView === 'day' ? 'active' : ''}
-          onClick={() => {
-            setWorkspaceView('day')
-            setMobilePane('timeline')
-          }}
-        >
-          路线与行程
-        </button>
-        <button role="tab" aria-selected={workspaceView === 'tool' && mobilePane === 'assistant'}
-          className={workspaceView === 'tool' && mobilePane === 'assistant' ? 'active' : ''}
-          onClick={() => { setWorkspaceView('tool'); setMobilePane('assistant') }}>旅行工具</button>
-      </div>
-      {workspaceView === 'tool' && <div className="trip-mobile-tool-picker">
-        <label htmlFor="trip-tool-select">选择工具</label>
-        <select id="trip-tool-select" value={aiTab} onChange={(e) => setAiTab(e.target.value as TripToolTab)}>
-          {TRIP_TOOL_TABS.map((tab) => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
-        </select>
-      </div>}
-
-
-      <div className="trip-mobile-day-nav" role="tablist" aria-label="选择行程日期">
-        {days.map((d) => (
-          <button
-            key={d}
-            role="tab"
-            aria-selected={workspaceView === 'day' && selectedDay === d}
-            className={workspaceView === 'day' && selectedDay === d ? 'active' : ''}
-            onClick={() => {
-              setSelectedDay(d)
-              setWorkspaceView('day')
-              setMobilePane('timeline')
-            }}
-          >
-            <b>Day {d}</b>
-            {displayTripDayDate(trip, d) ? <small>{displayTripDayDate(trip, d).replace(/^\d{4}年/, '')}</small> : null}
-            <i>{timelineStopsOf(d).length}</i>
-          </button>
-        ))}
-      </div>
-
-      </>}
       {compact && workspaceView === 'tool' && <div className="compact-trip-tools-header">
         <button onClick={() => { setWorkspaceView('day'); setMobilePane('timeline') }}>‹ 返回当天行程</button>
         <label>选择工具<select aria-label="选择工具" value={aiTab} onChange={e => setAiTab(e.target.value as TripToolTab)}>{TRIP_TOOL_TABS.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
         {importStatus}
       </div>}
       <div ref={scrollWrapRef} className={`trip-3col trip-view-${workspaceView}`}>
-        {/* 左：支出概览 + 每天导航（与参考 HTML 一致） */}
-        <aside className="trip-day-sidebar" aria-label="支出与行程天数">
-          <section className="trip-budget-summary">
-            <span>已记录花费</span>
-            <strong>¥{actualTotal.toLocaleString()}</strong>
-            <small>{expenses.length ? `${expenses.length} 笔真实记账` : '添加账单后自动汇总'}</small>
-          </section>
-          <div className="trip-sidebar-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span>行程天数</span>
-            <div style={{ display: 'flex', gap: '4px' }}>
-              <button
-                className="trip-btn tiny"
-                onClick={() => changeDays(trip.days - 1)}
-                disabled={trip.days <= 1}
-                title="减少一天"
-                style={{ padding: '2px 6px', fontSize: '12px' }}
-              >
-                −
-              </button>
-              <button
-                className="trip-btn tiny"
-                onClick={() => changeDays(trip.days + 1)}
-                disabled={trip.days >= 30}
-                title="增加一天"
-                style={{ padding: '2px 6px', fontSize: '12px' }}
-              >
-                +
-              </button>
-            </div>
+        {!compact && workspaceView === 'day' && <aside className="trip-day-sidebar" aria-label="选择行程日期">
+          <TripDayStrip days={days} selected={selectedDay} onSelect={setSelectedDay}
+            date={d => displayTripDayDate(trip, d).replace(/^\d{4}年/, '')} />
+          <div className="route-stepper">
+            <button title="减少一天" aria-label="减少一天" disabled={trip.days <= 1} onClick={() => changeDays(trip.days - 1)}><Minus size={15}/></button>
+            <button title="增加一天" aria-label="增加一天" disabled={trip.days >= 30} onClick={() => changeDays(trip.days + 1)}><Plus size={15}/></button>
           </div>
-          <nav className="trip-sidebar-days">
-            {days.map((d) => (
-              <button
-                key={d}
-                className={workspaceView === 'day' && selectedDay === d ? 'active' : ''}
-                onClick={() => { setSelectedDay(d); setWorkspaceView('day') }}
-              >
-                <span><b>Day {d}</b><small>{displayTripDayDate(trip, d).replace(/^\d{4}年/, '') || `${timelineStopsOf(d).length} 项安排`}</small></span>
-                <i>{timelineStopsOf(d).length}</i>
-              </button>
-            ))}
-          </nav>
-        </aside>
+        </aside>}
 
         {/* 右：每日地图（桌面固定，参考 HTML 的地图侧栏） */}
         {!compact && routeMap}
         {/* 中：当前日事件时间线 */}
         <div className={`trip-col-timeline${mobilePane === 'timeline' ? ' mobile-active' : ''}`}>
-          {compact ? <MobileTripTimeline tripId={tripId} onOpen={stop=>{setFocusStop(stop.id);setDetailStop(stop)}} selectedId={focusStop} stops={timelineStopsOf(selectedDay)} locating={trip.ai_status === 'locating'}
+          {compact ? <>{quickTools}<MobileTripTimeline tripId={tripId} days={trip.days} onSaved={refreshQuick} onMoveDay={(stop,day)=>void moveToDay(stop,day)} onOpen={stop=>{setFocusStop(stop.id);setDetailStop(stop)}} selectedId={focusStop} stops={timelineStopsOf(selectedDay)} locating={trip.ai_status === 'locating'}
             onEdit={setEditing} onMove={(stop,direction) => void moveStop(stop,direction)}
             onMap={stop => { setFocusStop(stop.id) }} onAdd={() => setAddingStopDay(selectedDay)}
             stopRef={(id,el) => { if (el) stopRefs.current.set(id,el); else stopRefs.current.delete(id) }}
             onDelete={stop => askConfirm({title: `删除「${stop.name}」？`, message: '删除后会从当天行程和地图中移除。', confirmText: '删除地点', danger: true,
               onConfirm: async () => { const ok = await call(`/stops/${stop.id}`, 'DELETE'); if (ok) notify('地点已删除','success') }})}
-          /> : <>
+          /></> : <>
           <header className="trip-day-overview">
             {editingDayTitle === selectedDay ? (
               <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -3277,29 +3264,12 @@ function TripBoard({
             )}
             <p>{[displayTripDayDate(trip, selectedDay), `${timelineStopsOf(selectedDay).length} 项安排`, `${mapStops.length} 处已定位`].filter(Boolean).join(' · ')}</p>
             <div className="trip-day-primary-actions">
-              <button type="button" className="trip-btn primary" disabled={trip.ai_status === 'seeding'} onClick={() => setAddingStopDay(selectedDay)}>＋ 添加地点</button>
-              <button type="button" className="trip-btn" disabled={aiBusy} onClick={() => { setAiTab('assistant'); setWorkspaceView('tool'); setMobilePane('assistant') }}>让 AI 调整</button>
-              <span>点“编辑”修改安排，点“导航”开始出发</span>
+              <button type="button" className="trip-btn primary" disabled={trip.ai_status === 'seeding'} onClick={() => setAddingStopDay(selectedDay)}><Plus size={16}/>添加地点</button>
+              <button type="button" className="trip-btn" disabled={aiBusy} onClick={() => { setAiTab('assistant'); setWorkspaceView('tool'); setMobilePane('assistant') }}><Sparkles size={15}/>让 AI 调整</button>
+              <button className="trip-btn" onClick={optimizeRoute} disabled={optimizingRoute}><ArrowUpDown size={15}/>{optimizingRoute ? '优化中…' : '整理当天顺序'}</button>
             </div>
           </header>
-          <section className="trip-route-summary">
-            <div className="trip-route-summary-head">
-              <strong>今日路线</strong>
-              <span className="trip-route-actions">
-                <span className="trip-route-plan" title="按当天有坐标的地点计算直线距离，用最近邻把每一天内部重排；无坐标地点会跳过并排在后面。">
-                  按地点距离调整顺序，请先确认当天安排
-                </span>
-                <button className="trip-btn primary" onClick={optimizeRoute} disabled={optimizingRoute}>
-                  {optimizingRoute ? '优化中…' : '整理当天顺序'}
-                </button>
-              </span>
-            </div>
-            <div className="trip-route-points">
-              {timelineStopsOf(selectedDay).length
-                ? timelineStopsOf(selectedDay).map((stop) => stop.name.replace(/^🏨\s*/, '')).join('　→　')
-                : '添加事件后，这里会自动形成当天路线'}
-            </div>
-          </section>
+          {quickTools}
           {days.filter((d) => d === selectedDay).map((d) => (
             <div
               key={d}
@@ -3329,7 +3299,7 @@ function TripBoard({
                           ref={(el) => { if (el) stopRefs.current.set(s.id, el) }}
                           className={`trip-table-row${focusStop === s.id ? ' selected' : ''}${flashId === s.id ? ' flash' : ''}${isStay(s) ? ' is-stay' : ''}${dragOverStopId === s.id ? ' drag-over' : ''}`}
                           draggable
-                          onDragStart={(e) => { dragIdRef.current = s.id; e.dataTransfer.effectAllowed = 'move' }}
+                          onDragStart={(e) => { if ((e.target as HTMLElement).closest('input,textarea,select,.trip-inline-field')) {e.preventDefault();return} dragIdRef.current = s.id; e.dataTransfer.effectAllowed = 'move' }}
                           onDragEnter={() => {
                             if (dragIdRef.current && dragIdRef.current !== s.id) setDragOverStopId(s.id)
                           }}
@@ -3350,25 +3320,24 @@ function TripBoard({
                           onDragEnd={() => setDragOverStopId(null)}
                         >
                           <div className="trip-table-col-time">
-                            {formatTripTimeRange(s.start_time, s.stay_min, arr[i + 1]?.start_time)}
+                            <InlineStopField tripId={tripId} stop={s} field="start_time" display={formatTripTimeRange(s.start_time,s.stay_min,arr[i+1]?.start_time)} onSaved={refreshQuick}/>
                           </div>
                           <div className="trip-table-col-activity">
                             <div className="trip-activity-title">
                               {mapStopIndexById.has(s.id) && (
                                 <i className="trip-stop-map-index">{mapStopIndexById.get(s.id)}</i>
                               )}
-                              <button type="button" className="trip-stop-title-button" onClick={() => { setSelectedDay(d); setFocusStop(s.id); setDetailStop(s) }}>{s.name}</button>
+                              <InlineStopField tripId={tripId} stop={s} field="name" onSaved={refreshQuick}/>
                             </div>
-                            {s.note && (
-                              <div className="trip-activity-desc">{s.note}</div>
-                            )}
+                            <InlineStopField tripId={tripId} stop={s} field="note" onSaved={refreshQuick}/>
                             <div className="trip-stop-facts">
-                              <span className="trip-table-col-transport">{s.transport || '到达方式待定'}</span>
-                              <span className="trip-table-col-price">{s.ticket_price === null ? '费用待补充' : `参考 ¥${s.ticket_price}`}</span>
+                              {s.transport && <span className="trip-table-col-transport">{s.transport}</span>}
+                              {s.ticket_price != null && <span className="trip-table-col-price">参考 ¥{s.ticket_price}</span>}
                               {!s.location && !s.tags.includes('no_location') && <span className="trip-location-pending">{trip.ai_status === 'locating' ? '位置补充中' : '暂未定位'}</span>}
                             </div>
                           </div>
                           <div className="trip-table-col-ops">
+                            <button className="trip-table-btn-edit" title="查看详情" aria-label={`查看景点 ${s.name}`} onClick={()=>{setSelectedDay(d);setFocusStop(s.id);setDetailStop(s)}}><Info size={16}/></button>
                             {s.nav && (
                               // 用 <a> 而非 button：deep link 就是普通链接，让浏览器自己
                               // 决定唤起 App 还是落网页版。iOS 优先苹果地图（多数没装高德），
@@ -3381,16 +3350,16 @@ function TripBoard({
                                 onClick={(e) => e.stopPropagation()}
                                 aria-label={`导航到 ${s.name}`}
                                 title={s.nav.domestic ? '用高德地图导航' : '用苹果/谷歌地图导航（高德无当地数据）'}
-                              ><i aria-hidden>➤</i><b>导航</b></a>
+                              ><Navigation size={16}/></a>
                             )}
                             <button
                               className="trip-table-btn-edit"
                               aria-label={`编辑 ${s.name}`}
                               onClick={(e) => { e.stopPropagation(); setEditing(s) }}
                               title="编辑"
-                            >编辑</button>
-                            <details className="trip-stop-more"><summary aria-label={`更多操作 ${s.name}`}>更多</summary>
-                              <div className="trip-stop-more-popover">                            <button
+                            ><Pencil size={15}/></button>
+                            <details className="trip-stop-more"><summary title="更多操作" aria-label={`更多操作 ${s.name}`}><Ellipsis size={17}/></summary>
+                              <div className="trip-stop-more-popover"><StopDaySelect stop={s} days={trip.days} onMove={(stop,day)=>void moveToDay(stop,day)}/>                            <button
                               className="trip-table-btn-move"
                               onClick={(e) => { e.stopPropagation(); moveStop(s, -1) }}
                               aria-label={`上移 ${s.name}`}
@@ -5715,34 +5684,6 @@ function PollsPanel({ tripId, active, day, days, onPickDay, onWaiting, focus }: 
           <button className="trip-btn primary" disabled={busy || !question.trim() || options.filter(o => o.trim()).length < 2} onClick={create}>发起投票</button>
         </div>
       </div>
-    </div>
-  )
-}
-
-
-/**
- * 没定出发日期的行程（导入的、早先建的）主动问一句：多数人不会去找设置入口，
- * 而首页「今天」卡、天气检查都靠这个日期。每个行程只问一次，点「还没定」就不再出现。
- */
-function StartDateAsk({ tripId, onSave }: { tripId: string; onSave: (date: string) => Promise<boolean> }) {
-  const key = `trip_date_asked_${tripId}`
-  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(key) === '1' } catch { return false } })
-  const [date, setDate] = useState('')
-  const [busy, setBusy] = useState(false)
-  const { notify } = useToast()
-  if (hidden) return null
-  const dismiss = () => { try { localStorage.setItem(key, '1') } catch { /* 存不了就只隐藏这一次 */ } setHidden(true) }
-  return (
-    <div className="trip-date-ask" role="group" aria-label="设置出发日期">
-      <span><b>哪天出发？</b><small>定了日期，出行当天首页会直接显示今天的安排</small></span>
-      <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="出发日期" />
-      <button className="trip-btn primary" disabled={!date || busy} onClick={async () => {
-        setBusy(true)
-        const ok = await onSave(date)
-        setBusy(false)
-        if (ok) notify('出发日期已保存', 'success'); else notify('保存失败，请重试', 'error')
-      }}>保存</button>
-      <button className="trip-btn" disabled={busy} onClick={dismiss}>还没定</button>
     </div>
   )
 }

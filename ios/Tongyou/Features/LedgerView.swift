@@ -176,7 +176,8 @@ private struct LedgerDetailView: View {
                             Text("累计支出 · \(book.count) 笔").font(.subheadline).foregroundStyle(.secondary)
                             Spacer()
                             Picker("汇总币种", selection: Binding(get: { book.targetCurrency }, set: { setCurrency($0) })) {
-                                ForEach(ledgerCurrencies, id: \.self) { Text("\($0) · \(ledgerCurrencyNames[$0] ?? $0)").tag($0) }
+                                Text("请选择币种").tag("")
+                    ForEach(ledgerCurrencies, id: \.self) { Text("\($0) · \(ledgerCurrencyNames[$0] ?? $0)").tag($0) }
                             }.pickerStyle(.menu).labelsHidden().disabled(!isOwner || busy || fxBusy)
                                 .accessibilityLabel("汇总币种")
                         }
@@ -378,7 +379,7 @@ private struct LedgerDraft: Decodable, Identifiable, Equatable {
 private struct LedgerQuickEntry: View {
     let bookID: String
     var onSaved: () -> Void
-    private struct Reply: Decodable { var drafts: [LedgerDraft]; var dropped: Int }
+    private struct Reply: Decodable { var drafts: [LedgerDraft]; var dropped: Int; var notice: String? }
     @State private var text = ""
     @State private var drafts: [LedgerDraft]?
     @State private var reading = false
@@ -390,7 +391,7 @@ private struct LedgerQuickEntry: View {
     private func valid(_ amount: String) -> Bool {
         amount.range(of: #"^\d{1,7}(\.\d{1,2})?$"#, options: .regularExpression) != nil && (Double(amount) ?? 0) > 0
     }
-    private var invalid: LedgerDraft? { drafts?.first { !valid($0.amount) } }
+    private var invalid: LedgerDraft? { drafts?.first { !valid($0.amount) || $0.currency.isEmpty || !TravelImportRules.fullDate($0.spentAt) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -402,10 +403,10 @@ private struct LedgerQuickEntry: View {
             if let drafts {
                 Text("「\(text.trimmingCharacters(in: .whitespacesAndNewlines))」→ \(drafts.count) 笔").font(.footnote).foregroundStyle(.secondary)
                 ForEach(Binding(get: { self.drafts ?? [] }, set: { self.drafts = $0 })) { $draft in
-                    draftRow($draft)
+                    draftRow($draft).disabled(saving)
                 }
                 if drafts.isEmpty { Text("都移除了，可以返回重新说一句。").font(.footnote).foregroundStyle(.secondary) }
-                if let invalid { Text("「\(invalid.title)」的金额需要大于 0、最多两位小数。").font(.footnote).foregroundStyle(.red) }
+                if let invalid { Text("「\(invalid.title)」请补齐有效金额、币种和日期。").font(.footnote).foregroundStyle(.red) }
                 HStack {
                     Button("返回修改") { self.drafts = nil; notice = nil }.disabled(saving)
                     Spacer()
@@ -413,6 +414,9 @@ private struct LedgerQuickEntry: View {
                         .buttonStyle(.glassProminent).disabled(drafts.isEmpty || invalid != nil || saving)
                 }
             } else {
+                ScreenshotImportButton(path: "ledger/\(bookID)", disabled: reading, onBusy: { reading = $0 }) { data in
+                    let reply = try API.shared.decode(Reply.self, data); drafts = reply.drafts; notice = reply.notice; text = "截图导入"
+                }
                 TextField("比如：午饭拉面 1200 日元，打车 2800，买药妆一万二", text: $text, axis: .vertical)
                     .lineLimit(2...5).focused($focused).disabled(reading)
                     .padding(10).background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 12))
@@ -438,17 +442,19 @@ private struct LedgerQuickEntry: View {
                 TextField("金额", text: draft.amount).keyboardType(.decimalPad).monospacedDigit()
                     .padding(.horizontal, 10).padding(.vertical, 7).background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
                 Picker("币种", selection: Binding(get: { draft.wrappedValue.currency }, set: { draft.wrappedValue.currency = $0; draft.wrappedValue.currencyGuessed = false })) {
+                    Text("请选择币种").tag("")
                     ForEach(ledgerCurrencies, id: \.self) { Text("\($0) · \(ledgerCurrencyNames[$0] ?? $0)").tag($0) }
                 }.pickerStyle(.menu).labelsHidden()
                     .overlay { if draft.wrappedValue.currencyGuessed { RoundedRectangle(cornerRadius: 10).stroke(.orange, lineWidth: 1.5) } }
             }
             HStack(spacing: 8) {
                 Picker("分类", selection: draft.category) { ForEach(ledgerCategories, id: \.self) { Text($0).tag($0) } }.pickerStyle(.menu).labelsHidden()
-                DatePicker("日期", selection: Binding(get: { Self.day.date(from: draft.wrappedValue.spentAt) ?? Date() },
-                                                     set: { draft.wrappedValue.spentAt = Self.day.string(from: $0) }),
-                           in: ...Date(), displayedComponents: .date).labelsHidden()
+                TextField("日期 YYYY-MM-DD", text: draft.spentAt).textInputAutocapitalization(.never)
+                    .accessibilityLabel("账单日期")
                 Spacer(minLength: 0)
             }
+            TextField("备注（选填）", text: draft.note, axis: .vertical).lineLimit(1...3)
+                .onChange(of: draft.wrappedValue.note) { _, value in if value.count > 500 { draft.wrappedValue.note = String(value.prefix(500)) } }
             if draft.wrappedValue.currencyGuessed {
                 Text("币种是推测的，确认一下是不是\(ledgerCurrencyNames[draft.wrappedValue.currency] ?? draft.wrappedValue.currency)").font(.caption).foregroundStyle(.orange)
             }
@@ -509,7 +515,8 @@ private struct LedgerEntryEditor: View {
             Form {
                 Section("支出") {
                     TextField("金额", text: $amount).keyboardType(.decimalPad)
-                    Picker("币种", selection: $currency) { ForEach(ledgerCurrencies, id: \.self) { Text("\($0) · \(ledgerCurrencyNames[$0] ?? $0)").tag($0) } }
+                    Picker("币种", selection: $currency) { Text("请选择币种").tag("")
+                    ForEach(ledgerCurrencies, id: \.self) { Text("\($0) · \(ledgerCurrencyNames[$0] ?? $0)").tag($0) } }
                     Picker("分类", selection: $category) { ForEach(ledgerCategories, id: \.self) { Text($0).tag($0) } }
                     TextField("花了什么（选填，默认使用分类）", text: $title)
                     DatePicker("发生日期", selection: $date, displayedComponents: .date)

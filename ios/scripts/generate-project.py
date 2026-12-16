@@ -12,7 +12,8 @@ def q(value):
     return json.dumps(str(value))
 
 files = sorted((root/'Tongyou').rglob('*.swift'))
-resources = ['Tongyou/Resources/Assets.xcassets']
+resources = ['Tongyou/Resources/Assets.xcassets', 'Tongyou/Resources/FootprintEarth-LICENSE.txt']
+resources.extend(sorted(str(f.relative_to(root)) for f in (root/'Tongyou/Resources').glob('travel-*.webp')))
 objects = []
 
 def add(name, body):
@@ -22,7 +23,7 @@ def add(name, body):
 refs, builds, resource_builds = [], [], []
 for path in [str(f.relative_to(root)) for f in files] + resources:
     resource = path in resources
-    kind = 'folder.assetcatalog' if path.endswith('xcassets') else ('text.xml' if resource else 'sourcecode.swift')
+    kind = 'folder.assetcatalog' if path.endswith('xcassets') else ('text' if resource else 'sourcecode.swift')
     ref = add('file:'+path, f'isa = PBXFileReference; lastKnownFileType = {kind}; path = {q(path)}; sourceTree = SOURCE_ROOT;')
     build = add('build:'+path, f'isa = PBXBuildFile; fileRef = {ref};')
     refs.append(ref)
@@ -49,7 +50,7 @@ for scope in ['project', 'target']:
                 'SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD':'NO',
                 'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon',
                 'ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME':'AccentColor',
-                'MARKETING_VERSION':'1.0.25', 'CURRENT_PROJECT_VERSION':'26',
+                'MARKETING_VERSION':'1.0.30', 'CURRENT_PROJECT_VERSION':'31',
                 'LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks',
                 'SWIFT_STRICT_CONCURRENCY':'minimal', 'ENABLE_PREVIEWS':'YES',
             })

@@ -1,7 +1,7 @@
 """协同行程 API（Phase 35）：多人路线规划板。
 
 协同方式：轮询（板打开时前端 2.5s 拉详情，updated_at 变化即刷新）；
-冲突策略：条目级 last-write-wins（v1 明确不做锁/CRDT）。
+冲突策略：新客户端按字段携带 expected 做冲突检查；旧客户端保持兼容。
 权限：所有端点需登录；行程内操作需成员（owner/editor），邀请/删除仅 owner。
 AI：起草与检查走 BackgroundTasks（trip.ai_status 标记进行中，轮询看结果）；
 串路线是同步端点（补坐标 + 纯几何排序，秒级）。
@@ -14,6 +14,7 @@ import re
 import time
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
@@ -233,7 +234,8 @@ def list_trips(db: Session = Depends(get_db), user: TravelUser = Depends(get_cur
         .order_by(TravelTrip.updated_at.desc())
     ).all()
     return [{"id": t.id, "title": t.title, "destination": t.destination, "days": t.days,
-             "role": role, "updated_at": t.updated_at.isoformat() if t.updated_at else ""}
+             "role": role, "start_date": t.start_date or "",
+             "updated_at": t.updated_at.isoformat() if t.updated_at else ""}
             for t, role in rows]
 
 
@@ -394,9 +396,10 @@ def delete_trip(trip_id: str, db: Session = Depends(get_db), user: TravelUser = 
     trip = _member(db, trip_id, user)
     if trip.owner_id != user.id:
         raise HTTPException(403, "只有创建者能删除行程")
-    from app.db.models import TravelLedger
+    from app.db.models import TravelLedger, TravelFootprint
     from sqlalchemy import update
     db.execute(update(TravelLedger).where(TravelLedger.trip_id == trip_id).values(trip_id=None))
+    db.execute(update(TravelFootprint).where(TravelFootprint.trip_id == trip_id).values(trip_id=None))
     # 这些历史表没有 FK cascade，必须在同一事务内完整清理。
     from app.db.models import (
         TravelTripExpense, TravelTripFood, TravelTripPackingItem,
@@ -423,9 +426,10 @@ def leave_trip(trip_id: str, db: Session = Depends(get_db), user: TravelUser = D
     trip = _member(db, trip_id, user)
     if trip.owner_id == user.id:
         raise HTTPException(403, "创建者不能退出，请使用删除行程")
-    from app.db.models import TravelLedger
+    from app.db.models import TravelLedger, TravelFootprint
     from sqlalchemy import update
     db.execute(update(TravelLedger).where(TravelLedger.trip_id == trip_id, TravelLedger.user_id == user.id).values(trip_id=None))
+    db.execute(update(TravelFootprint).where(TravelFootprint.trip_id == trip_id, TravelFootprint.user_id == user.id).values(trip_id=None))
     db.delete(db.get(TravelTripMember, (trip_id, user.id)))
     from sqlalchemy import delete
     db.execute(delete(TravelNotification).where(
@@ -478,6 +482,7 @@ class StopCreate(BaseModel):
 
 
 class StopPatch(BaseModel):
+    expected: dict | None = None  # 行内编辑/撤销：比较用户开始编辑时看到的字段值
     name: str | None = None
     note: str | None = None
     location: str | None = None
@@ -532,9 +537,29 @@ async def add_stop(trip_id: str, body: StopCreate,
 async def patch_stop(trip_id: str, stop_id: str, body: StopPatch,
                      db: Session = Depends(get_db), user: TravelUser = Depends(get_current_user)):
     trip = _member(db, trip_id, user)
-    stop = db.get(TravelTripStop, stop_id)
+    # Waiting for a synchronous PG row lock must not block the event loop: the lock
+    # holder may be awaiting geocoding in this same async endpoint. This request's
+    # Session is used sequentially across the await, never by concurrent operations.
+    stop = await run_in_threadpool(lambda: db.execute(select(TravelTripStop).where(
+        TravelTripStop.id == stop_id, TravelTripStop.trip_id == trip_id,
+    ).with_for_update().execution_options(populate_existing=True)).scalar_one_or_none())
     if stop is None or stop.trip_id != trip_id:
         raise HTTPException(404, "条目不存在")
+    if body.expected is not None:
+        current = _stop_dict(stop)
+        allowed = {"name", "note", "start_time", "day", "location", "order_no", "stay_min", "transport", "ticket_price", "tags"}
+        if not body.expected or set(body.expected) - allowed:
+            raise HTTPException(400, "缺少有效的修改前内容")
+        if any(current[key] != value for key, value in body.expected.items()):
+            raise HTTPException(409, detail={"message": "这项安排已被修改，你的输入已保留", "current": current})
+        if body.name is not None and not 1 <= len(body.name.strip()) <= 128:
+            raise HTTPException(400, "地点名称需为 1–128 个字")
+        if body.note is not None and len(body.note) > 4000:
+            raise HTTPException(400, "备注不能超过 4000 个字")
+        if body.start_time and not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", body.start_time):
+            raise HTTPException(400, "时间请填写 HH:MM")
+        if body.day is not None and not 1 <= body.day <= trip.days:
+            raise HTTPException(400, "请选择行程内的日期")
     name_changed = False
     if body.name is not None and body.name.strip():
         name_changed = body.name.strip() != stop.name
@@ -1930,7 +1955,8 @@ def list_suggestions(trip_id: str, db: Session = Depends(get_db),
                      user: TravelUser = Depends(get_current_user)):
     _member(db, trip_id, user)
     rows = db.execute(
-        select(TravelTripSuggestion).where(TravelTripSuggestion.trip_id == trip_id)
+        select(TravelTripSuggestion).where(TravelTripSuggestion.trip_id == trip_id,
+            TravelTripSuggestion.status.notin_(["quick_draft", "quick_applied"]))
         .order_by(TravelTripSuggestion.created_at.desc()).limit(20)
     ).scalars().all()
     return [_suggestion_dict(r) for r in rows]

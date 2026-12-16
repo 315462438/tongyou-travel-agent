@@ -31,6 +31,7 @@ struct MeView: View {
                 }
 
                 Section("我的") {
+                    Button { router.tab = .footprints } label: { Label("旅行足迹", systemImage: "globe.asia.australia") }
                     NavigationLink { FriendsView() } label: { Label("好友", systemImage: "person.2").badge(friendRequests) }
                     Button { showHistory = true } label: { Label("历史对话", systemImage: "clock.arrow.circlepath") }
                     Button { router.petToolsOpen = true } label: { Label("游游 · 旅行搭子", systemImage: "pawprint") }.accessibilityIdentifier("petTools")

@@ -23,6 +23,24 @@ def test_guide_only_matching_images_and_bounded_excerpt():
     assert details.guide_material("西湖", "", "[]")==("",[])
 
 
+def test_table_excerpt_preserves_header_and_only_matching_row():
+    header = "| 时段 | 地点与体验 | 交通与停留 | 参考费用 |"
+    divider = "| --- | :--- | ---: | :---: |"
+    row = "| 上午 | 合肥出发飞哈尔滨（太平机场） | 机场到中央大街 40–60 分钟 | 机票 1200–2000 元 |"
+    content = "\n".join([header, divider, row, "| 下午 | 中央大街 | 步行 | 免费 |"])
+    excerpt, _ = details.guide_material("合肥出发飞哈尔滨（太平机场）", content, "{}")
+    assert excerpt == "\n".join([header, divider, row])
+    assert "| 下午 |" not in excerpt
+
+
+def test_table_row_is_not_cut_at_900_characters_and_keeps_escaped_pipes():
+    row = "| 西湖 | " + "沿湖散步。" * 200 + r" A\|B |"
+    content = "地点 | 说明\n--- | ---\n" + row
+    excerpt, _ = details.guide_material("西湖", content, "{}")
+    assert excerpt.endswith(r"A\|B |")
+    assert len(excerpt.splitlines()) == 3
+
+
 def test_public_cache_and_no_cross_request_mutation(monkeypatch):
     details._cache.clear();monkeypatch.setattr(details.amap,'enabled',lambda:True)
     calls=[]

@@ -8,6 +8,7 @@ struct TripSummary: Decodable, Identifiable, Hashable {
     var days: Int?
     var role: String?
     var updatedAt: String?
+    var startDate: String?
 }
 
 struct TripDetail: Decodable {

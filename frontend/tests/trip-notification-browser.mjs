@@ -56,7 +56,7 @@ try {
     assert.ok(calls.some(([p,m])=>p==='/trips/t1/polls/p1/vote'&&m==='POST'))
     // Leaving the tool, choosing a day, and a normal data refresh must not replay the notice.
     if(width<720){await page.getByRole('button',{name:'‹ 返回当天行程'}).click();await page.locator('.compact-trip-days button').first().click()}
-    else {await page.getByRole('tab',{name:/每日行程/}).click();await page.locator('.trip-sidebar-days button').first().click()}
+    else {await page.getByRole('button',{name:/每日行程/}).click();await page.locator('.trip-sidebar-days button').first().click()}
     await page.waitForTimeout(2800)
     const selected=page.locator(width<720?'.compact-trip-days button[aria-selected=true]':'.trip-sidebar-days button.active')
     assert.match(await selected.innerText(),/1/)

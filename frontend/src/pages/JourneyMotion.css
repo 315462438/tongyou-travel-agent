@@ -1,0 +1,150 @@
+/* Keep fixed controls in their own planes, above the moving document. */
+html[data-journey-book] :is([data-opening-book], .trips-overlay, .trip-opening) {
+  view-transition-name: journey-book;
+}
+html[data-journey-book]::view-transition-group(journey-book) {
+  animation-duration: 430ms;
+  animation-timing-function: cubic-bezier(.21,.8,.18,1);
+  overflow: hidden;
+  isolation: isolate;
+}
+html[data-journey-book]::view-transition-image-pair(journey-book) {
+  animation: book-corners 430ms ease-out both;
+  overflow: hidden;
+}
+html[data-journey-book]::view-transition-old(journey-book),
+html[data-journey-book]::view-transition-new(journey-book) {
+  height: 100%;
+  object-fit: cover;
+  mix-blend-mode: normal;
+  animation: none;
+}
+html[data-journey-book]::view-transition-new(journey-book) {
+  animation: reveal-route 310ms 50ms ease-out both;
+}
+html[data-journey-book]::view-transition-new(root) { display: none; }
+html[data-journey-book]::view-transition-old(root) { animation: book-away 430ms ease-out both; }
+@keyframes book-corners { from { border-radius: 24px; } to { border-radius: 0; } }
+@keyframes reveal-route { from { opacity: 0; } to { opacity: 1; } }
+@keyframes book-away { to { transform: scale(.97); opacity: .68; } }
+
+.journey-shell .send-btn { position: relative; overflow: hidden; }
+.journey-shell .send-btn svg { position: absolute; }
+.journey-shell .send-btn.stop-btn svg:first-child { opacity: 0; transform: translateY(-80%) scale(.62); }
+.journey-shell .send-btn:not(.stop-btn) svg:last-child { opacity: 0; transform: scale(.3); }
+.journey-shell .send-btn:disabled svg:first-child { transform: scale(.82); }
+@media (prefers-reduced-motion: no-preference) {
+  .journey-shell .send-btn svg { transition: transform 270ms cubic-bezier(.22,1.36,.38,1), opacity 150ms; }
+}
+
+html[data-journey-motion] .mobile-bottom-nav { view-transition-name: journey-nav; }
+html[data-journey-motion] .travel-pet-dock { view-transition-name: journey-dock; }
+html[data-journey-motion] .winter-snow-canvas { view-transition-name: journey-weather; }
+html[data-journey-motion] .winter-snow-ctrl { view-transition-name: journey-weather-tools; }
+html[data-journey-motion]::view-transition { pointer-events: none; background: #d6e0ee; }
+html[data-journey-motion][data-winter-snow="on"]::view-transition { background: #0e1b31; }
+@media (prefers-color-scheme: dark) {
+  html[data-journey-motion]::view-transition { background: #101621; }
+}
+html[data-journey-motion]::view-transition-group(root) { z-index: -1; animation: none; }
+html[data-journey-motion]::view-transition-old(journey-nav):not(:only-child),
+html[data-journey-motion]::view-transition-old(journey-dock):not(:only-child),
+html[data-journey-motion]::view-transition-old(journey-weather),
+html[data-journey-motion]::view-transition-old(journey-weather-tools) { display: none; }
+html[data-journey-motion]::view-transition-new(journey-nav):not(:only-child),
+html[data-journey-motion]::view-transition-new(journey-dock):not(:only-child),
+html[data-journey-motion]::view-transition-new(journey-weather),
+html[data-journey-motion]::view-transition-new(journey-weather-tools) { animation: none; mix-blend-mode: normal; }
+
+@supports (view-transition-name: root) {
+  .app.journey-shell :is(.mobile-page,.trips-overlay,.ledger-shell,.main.ai-workspace) { animation: none; }
+}
+
+html[data-journey-motion] {
+  --travel-lens: max(850px, 125vw);
+  --travel-sign: 1;
+  --travel-arrive: translate3d(calc(32% * var(--travel-sign)), 0, -95px) rotateY(calc(-13deg * var(--travel-sign)));
+  --travel-leave: translate3d(calc(-13% * var(--travel-sign)), 0, -140px) rotateY(calc(10deg * var(--travel-sign)));
+}
+html[data-journey-motion="previous"] { --travel-sign: -1; }
+html[data-journey-motion="open"], html[data-journey-motion="back"] {
+  --travel-arrive: translate3d(23%, 4%, 75px) rotateY(-11deg) rotateX(3deg);
+  --travel-leave: translate3d(-5%, 0, -180px) rotateY(6deg);
+}
+html[data-journey-motion="rise"], html[data-journey-motion="lower"] {
+  --travel-arrive: translate3d(0, 35%, -40px) rotateX(-14deg);
+  --travel-leave: translate3d(0, -5%, -155px) rotateX(6deg);
+}
+html[data-journey-motion]::view-transition-old(root),
+html[data-journey-motion]::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: journey-recede 390ms cubic-bezier(.22,.75,.22,1) both;
+}
+html[data-journey-motion]::view-transition-new(root) {
+  animation-name: journey-arrive;
+  box-shadow: 0 16px 64px #10233c38;
+}
+html:is([data-journey-motion="back"],[data-journey-motion="lower"])::view-transition-old(root) {
+  z-index: 1;
+  animation: journey-arrive 290ms cubic-bezier(.7,0,.8,.4) reverse both;
+  box-shadow: 0 16px 64px #10233c38;
+}
+html:is([data-journey-motion="back"],[data-journey-motion="lower"])::view-transition-new(root) {
+  animation: journey-recede 320ms cubic-bezier(.6,0,.8,.4) reverse both;
+}
+@keyframes journey-arrive {
+  from { opacity: 0; border-radius: 24px; transform: perspective(var(--travel-lens)) var(--travel-arrive); }
+  36% { opacity: 1; border-radius: 14px; }
+  to { opacity: 1; border-radius: 0; transform: perspective(var(--travel-lens)) translate3d(0,0,0); }
+}
+@keyframes journey-recede {
+  from { transform: perspective(var(--travel-lens)) translate3d(0,0,0); }
+  to { transform: perspective(var(--travel-lens)) var(--travel-leave); }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .travel-home :is(.travel-book,.travel-destination) {
+    --tilt-x: 0;
+    --tilt-y: 0;
+    transition: transform 360ms cubic-bezier(.2,.8,.2,1), box-shadow 320ms;
+  }
+  .travel-home :is(.travel-book,.travel-destination):hover:not(:active) {
+    transform: perspective(900px) translateY(-4px)
+      rotateX(calc(-5deg * var(--tilt-y))) rotateY(calc(5deg * var(--tilt-x)));
+    transition-duration: 140ms, 240ms;
+  }
+  .travel-home .travel-book:hover:not(:active) {
+    box-shadow: 0 8px 0 -3px var(--journey-card), 0 12px 0 -5px var(--journey-line), 0 24px 34px -18px #10233c55;
+  }
+  .travel-home :is(.travel-book,.travel-destination)::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(115deg, transparent 25%, #fff3 48%, transparent 66%);
+    background-size: 220% 100%;
+    background-position: calc(50% - var(--tilt-x) * 48%) center;
+    transition: opacity 240ms, background-position 160ms ease-out;
+  }
+  .travel-home :is(.travel-book,.travel-destination):hover::before { opacity: 1; }
+  .travel-book-art, .travel-destination img, .travel-destination-mark {
+    transition: transform 320ms cubic-bezier(.2,.8,.2,1);
+  }
+  .travel-book:hover .travel-book-art, .travel-destination:hover .travel-destination-mark {
+    transform: translate(calc(8px * var(--tilt-x)), calc(5px * var(--tilt-y)));
+  }
+  .travel-destination:hover img {
+    transform: scale(1.09) translate(calc(-3% * var(--tilt-x)), calc(-3% * var(--tilt-y)));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .journey-shell .mobile-bottom-nav button.active svg { animation: journey-lift 380ms ease-out; }
+  .journey-shell :is(.ledger-book,.trip-card,.mobile-account-links button):active {
+    transform: perspective(800px) rotateX(2deg) scale(.985);
+  }
+}
+@keyframes journey-lift {
+  45% { transform: perspective(130px) translateY(-3px) rotateX(-20deg) scale(1.1); }
+}

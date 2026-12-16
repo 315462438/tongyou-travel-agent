@@ -1,6 +1,8 @@
+import ScreenshotImport from '../components/ScreenshotImport'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { API, authFetch } from '../api'
 import './Ledger.css'
+import { navigateWithMotion } from '../journeyMotion'
 import { LedgerInvites, LedgerMembers, roleName } from './LedgerCollaboration'
 
 const currencies = ['CNY', 'MYR', 'SGD', 'USD', 'EUR', 'JPY', 'HKD', 'THB', 'KRW', 'GBP', 'AUD', 'TWD', 'VND', 'IDR']
@@ -92,7 +94,7 @@ export default function Ledger({onClose, initialTrip, initialBookID}: {onClose: 
   return <section className="ledger-shell" data-detail={!!selected} aria-label="旅行记账">
     <header className="ledger-header"><div><span className="ledger-eyebrow">旅行账本</span><h1>{book?.title || '旅行记账'}</h1></div><div className="ledger-actions">
       {tripFilter && <button onClick={() => { setTripFilter(null); setSelected(null) }}>显示全部账本</button>}
-      {selected && <button disabled={busy} onClick={() => setSelected(null)}>全部账本</button>}
+      {selected && <button disabled={busy} onClick={() => navigateWithMotion('back', () => setSelected(null))}>全部账本</button>}
       <button aria-label="刷新账本" disabled={busy || loading} onClick={() => void load()}>{'刷新账本'}</button>
 
       <button onClick={onClose} aria-label="关闭旅行记账">关闭</button>
@@ -104,7 +106,7 @@ export default function Ledger({onClose, initialTrip, initialBookID}: {onClose: 
         <LedgerInvites onJoined={id => { setTripFilter(null); setSelected(id) }} />
         <div className="ledger-intro"><div><h2>{tripFilter ? `${tripFilter.title} · 我的账本` : ('把旅途花费，记得清清楚楚')}</h2><p>{'不必先建行程。记录原币支出，按你期望的币种汇总。'}</p></div>{<button className="ledger-primary" onClick={() => setBookForm({title: '', trip: tripFilter})}>＋ 新建账本</button>}</div>
         {!loading && !books.length && <div className="ledger-empty">还没有账本，为下一趟旅行建一个吧。</div>}
-        <div className="ledger-books">{books.map(b => <button key={b.id} className="ledger-book" onClick={() => setSelected(b.id)}><span>{b.count} 笔支出 · {roleName(b.role)}</span><h2>{b.title}</h2><p>{b.trip ? `关联行程：${b.trip.title}` : '独立账本'}</p><div className="ledger-original">{b.count ? totals(b) : '还没有支出'}</div><small>查看账本 →</small></button>)}</div>
+        <div className="ledger-books">{books.map(b => <button key={b.id} className="ledger-book" onClick={() => navigateWithMotion('open', () => setSelected(b.id))}><span>{b.count} 笔支出 · {roleName(b.role)}</span><h2>{b.title}</h2><p>{b.trip ? `关联行程：${b.trip.title}` : '独立账本'}</p><div className="ledger-original">{b.count ? totals(b) : '还没有支出'}</div><small>查看账本 →</small></button>)}</div>
       </> : book && <>
         <p className="ledger-link-info">{book.trip ? `关联行程：${book.trip.title}` : '独立账本 · 未关联行程'} · {roleName(book.role)} · 仅账本成员可见</p>
         <div className="ledger-summary">
@@ -180,7 +182,7 @@ function QuickEntry({bookID, onSaved}: {bookID: string; onSaved: () => void}) {
     finally { setPhase('idle') }
   }
   const update = (id: string, patch: Partial<Draft>) => setDrafts(list => list && list.map(d => d.id === id ? {...d, ...patch} : d))
-  const invalid = drafts?.find(d => !/^\d{1,7}(\.\d{1,2})?$/.test(d.amount) || Number(d.amount) <= 0)
+  const invalid = drafts?.find(d => !d.currency || !/^\d{4}-\d{2}-\d{2}$/.test(d.spent_at) || !/^\d{1,7}(\.\d{1,2})?$/.test(d.amount) || Number(d.amount) <= 0)
   const commit = async () => {
     if (!drafts?.length || invalid || phase !== 'idle') return
     setPhase('saving'); setError('')
@@ -192,6 +194,7 @@ function QuickEntry({bookID, onSaved}: {bookID: string; onSaved: () => void}) {
   }
   return <section className="ledger-quick" aria-label="一句话记账">
     <div className="ledger-quick-head"><b>✨ 一句话记账</b><small>说今天花了什么，我来拆成账单，确认后才记上</small></div>
+    {!drafts && <ScreenshotImport<{drafts:Draft[];notice:string}> path={`ledger/${bookID}`} disabled={phase!=='idle'} onBusy={v=>setPhase(v?'reading':'idle')} onResult={data=>{setDrafts(data.drafts);setNotice(data.notice);setText('截图导入')}}/>}
     {!drafts && <div className="ledger-quick-input">
       <textarea rows={2} maxLength={500} value={text} disabled={phase !== 'idle'} aria-label="一句话记账内容"
         placeholder="比如：午饭拉面 1200 日元，打车 2800，买药妆一万二"
@@ -201,17 +204,18 @@ function QuickEntry({bookID, onSaved}: {bookID: string; onSaved: () => void}) {
     </div>}
     {drafts && <div className="ledger-drafts" ref={preview}>
       <p className="ledger-quick-said">「{text.trim()}」→ {drafts.length} 笔，确认无误后点确定</p>
-      {drafts.map(d => <article key={d.id} className="ledger-draft" data-guessed={d.currency_guessed || undefined}>
+      {drafts.map(d => <article key={d.id} inert={phase !== 'idle'} className="ledger-draft" data-guessed={d.currency_guessed || undefined}>
         <input aria-label="名称" maxLength={80} value={d.title} onChange={e => update(d.id, {title: e.target.value})} />
         <input aria-label="金额" inputMode="decimal" value={d.amount} onChange={e => update(d.id, {amount: e.target.value})} />
-        <select aria-label="币种" value={d.currency} onChange={e => update(d.id, {currency: e.target.value, currency_guessed: false})}>{currencies.map(c => <option key={c} value={c}>{c} · {currencyNames[c]}</option>)}</select>
+        <select aria-label="币种" value={d.currency} onChange={e => update(d.id, {currency: e.target.value, currency_guessed: false})}><option value="">请选择币种</option>{currencies.map(c => <option key={c} value={c}>{c} · {currencyNames[c]}</option>)}</select>
         <select aria-label="分类" value={d.category} onChange={e => update(d.id, {category: e.target.value})}>{categories.map(c => <option key={c}>{c}</option>)}</select>
         <input aria-label="日期" type="date" value={d.spent_at} onChange={e => update(d.id, {spent_at: e.target.value})} />
+        <input aria-label="备注" maxLength={500} placeholder="备注（选填）" value={d.note} onChange={e => update(d.id, {note: e.target.value})} />
         <button aria-label={`移除 ${d.title}`} className="ledger-draft-x" disabled={phase !== 'idle'} onClick={() => setDrafts(list => list && list.filter(x => x.id !== d.id))}>✕</button>
         {d.currency_guessed && <small>币种是推测的，确认一下是不是 {currencyNames[d.currency] || d.currency}</small>}
       </article>)}
       {!drafts.length && <p className="ledger-empty">都移除了，可以返回重新说一句。</p>}
-      {invalid && <p role="alert">「{invalid.title}」的金额需要大于 0、最多两位小数。</p>}
+      {invalid && <p role="alert">「{invalid.title}」请填写有效金额、币种和完整日期。</p>}
       <div className="ledger-actions"><button disabled={phase !== 'idle'} onClick={() => { setDrafts(null); setNotice('') }}>返回修改</button>
         <button className="ledger-primary" disabled={!drafts.length || !!invalid || phase !== 'idle'} onClick={() => void commit()}>{phase === 'saving' ? '记账中…' : `确定，记上 ${drafts.length} 笔`}</button></div>
     </div>}

@@ -33,8 +33,28 @@ class NativeInstrumentedTest {
         device.executeShellCommand("settings put system font_scale 1.0")
         device.executeShellCommand("settings put global animator_duration_scale 1")
     }
-    private fun launch() { scenario = ActivityScenario.launch(MainActivity::class.java); compose.waitUntil(15000) { compose.onAllNodesWithText("把期待，\n变成一段旅行。").fetchSemanticsNodes().isNotEmpty() } }
+    private fun launch() { scenario = ActivityScenario.launch(MainActivity::class.java); compose.waitUntil(15000) { compose.onAllNodesWithTag("open-ai").fetchSemanticsNodes().isNotEmpty() } }
     private fun screenshot(name: String) { compose.waitForIdle(); device.takeScreenshot(File(app.getExternalFilesDir(null), "native-$name.png")) }
+
+    @Test fun phoneHomeActionsAndBottomNavigation() {
+        launch()
+        listOf("新建旅行", "导入攻略", "旅行", "记账", "我的", "问 AI").forEach {
+            compose.onNodeWithText(it).assertIsDisplayed()
+        }
+        val tabs = listOf("旅行", "记账", "我的", "问 AI").map {
+            compose.onNodeWithText(it).getUnclippedBoundsInRoot()
+        }
+        tabs.forEach { assertTrue((it.right - it.left).value >= 48 && (it.bottom - it.top).value >= 48) }
+        tabs.zipWithNext().forEach { (first, next) -> assertTrue(first.right <= next.left) }
+        screenshot("home-layout")
+        compose.onNodeWithText("记账").performClick()
+        compose.onNodeWithText("旅行记账").assertIsDisplayed()
+        compose.onNodeWithText("我的").performClick()
+        compose.onNodeWithText("旅行足迹").assertExists()
+        compose.onNodeWithText("旅行").performClick()
+        compose.onNodeWithText("导入攻略").performClick()
+        compose.onNode(hasSetTextAction()).assertTextContains("帮我把这篇攻略整理成行程：")
+    }
 
     @Test fun nativeHomeChatSuggestionsAndBack() {
         launch(); compose.onNodeWithText("杭州三日 · 山水慢游").assertExists(); screenshot("home")
@@ -64,7 +84,7 @@ class NativeInstrumentedTest {
         compose.onNodeWithText("深度推理").performClick(); compose.onNodeWithText("联网搜索").performClick()
         fake.running = true
         compose.onNode(hasSetTextAction()).performTextInput("对比两个目的地")
-        compose.onNodeWithContentDescription("发送").performClick()
+        compose.onNodeWithText("开始").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("停止生成").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(fake.sentBody!!["deep_reasoning"].bool()); assertTrue(fake.sentBody!!["web_search"].bool())
         compose.onNodeWithContentDescription("停止生成").performClick()

@@ -5,6 +5,11 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -220,9 +225,20 @@ private val TASKS = listOf(
                     decorationBox = { inner -> Box { if (state.draft.isEmpty()) Text("继续问，或补充预算和节奏…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1); inner() } })
             }
             val active = state.running || canSend
-            Box(Modifier.size(44.dp).clip(CircleShape).background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = .5f))
-                .clickable(enabled = active && !state.stopping) { if (state.running) model.stop() else send() }, contentAlignment = Alignment.Center) {
-                Icon(if (state.running) Icons.Outlined.Stop else Icons.Outlined.ArrowUpward, if (state.running) "停止生成" else "发送", tint = Color.White)
+            val tint by animateColorAsState(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = .5f), tween(160), label = "send tint")
+            val stop by animateFloatAsState(if (state.running) 1f else 0f, spring(.83f, 550f), label = "send to stop")
+            Box(Modifier.size(48.dp).clip(CircleShape).background(tint)
+                .semantics { contentDescription = if (state.running) "停止生成" else "发送" }
+                .clickable(enabled = active && !state.stopping, role = Role.Button) { if (state.running) model.stop() else send() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.ArrowUpward, null, Modifier.graphicsLayer {
+                    alpha = (1 - stop).coerceIn(0f, 1f)
+                    translationY = -size.height * .65f * stop
+                    scaleX = 1 - .45f * stop; scaleY = scaleX
+                }, tint = Color.White)
+                Icon(Icons.Outlined.Stop, null, Modifier.graphicsLayer {
+                    alpha = stop.coerceIn(0f, 1f)
+                    scaleX = .35f + .65f * stop; scaleY = scaleX
+                }, tint = Color.White)
             }
         }
     }
@@ -333,6 +349,24 @@ private val TASKS = listOf(
             }
             if (reasoning) Text(text, style = MaterialTheme.typography.bodySmall, color = muted)
         }
+        if (!message.streaming && message.guide) {
+            var importing by remember(message.id) { mutableStateOf(false) }
+            val imported = message.meta?.get("imported_trip_id").string()
+            Button(enabled = !importing && (canSend || imported.isNotBlank()), onClick = {
+                if (imported.isNotBlank()) openTrip(imported)
+                else {
+                    importing = true
+                    scope.launch {
+                        try { model.importTrip(message.id)?.let(openTrip) }
+                        finally { importing = false }
+                    }
+                }
+            }) {
+                Icon(Icons.Outlined.Map, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (imported.isNotBlank()) "打开我的行程" else if (importing) "保存中…" else "保存为我的行程")
+            }
+        }
         if (message.content.isBlank() && message.streaming) Text("正在生成…", style = MaterialTheme.typography.bodyMedium, color = muted)
         else if (message.content.isNotBlank()) StreamingBody(message)
         if (message.streaming && message.content.isNotEmpty()) Text("已生成 ${message.content.length} 字", style = MaterialTheme.typography.labelSmall, color = muted)
@@ -364,17 +398,11 @@ private val TASKS = listOf(
             }
         }
         if (message.guide) {
-            var importing by remember(message.id) { mutableStateOf(false) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val context = LocalContext.current
                 Pill("分享计划单", Icons.Outlined.IosShare, true) { shareGuide(context, message.content, state.messages.firstOrNull { it.role == "user" }?.content.orEmpty()) }
                 Pill("预算明细", Icons.Outlined.Payments, canSend) { model.requestExtra("budget", message.id) }
                 Pill("手账海报", Icons.Outlined.Collections, canSend) { model.requestExtra("poster", message.id) }
-                val imported = message.meta?.get("imported_trip_id").string()
-                Pill(if (imported.isBlank()) (if (importing) "正在转换…" else "转成协同行程") else "打开协同行程", Icons.Outlined.Map, !importing) {
-                    if (imported.isNotBlank()) openTrip(imported)
-                    else { importing = true; scope.launch { model.importTrip(message.id)?.let(openTrip); importing = false } }
-                }
             }
         }
         // 追问只跟在最后一条回答后面：历史回答下面的旧按钮只会越堆越多。

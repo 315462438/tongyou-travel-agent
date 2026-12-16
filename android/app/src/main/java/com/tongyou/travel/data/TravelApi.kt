@@ -67,7 +67,7 @@ class TravelApi(
         val url = base.newBuilder().addPathSegments(path).apply { query.forEach { addQueryParameter(it.first, it.second) } }.build()
         val request = Request.Builder().url(url).header("Accept", "application/json")
             .method(method, if (method in listOf("GET", "HEAD")) null else (body ?: JsonObject(emptyMap())).toString().toRequestBody(JSON))
-        return execute(request, if (authenticated) token() else null)
+        return execute(request, if (authenticated) token() else null, path.endsWith("/screenshot-draft"))
     }
 
     override suspend fun upload(bytes: ByteArray, mime: String): String {
@@ -97,10 +97,10 @@ class TravelApi(
         }
     }
 
-    private suspend fun execute(builder: Request.Builder, sentToken: String?): JsonElement {
+    private suspend fun execute(builder: Request.Builder, sentToken: String?, screenshot: Boolean = false): JsonElement {
         if (!sentToken.isNullOrEmpty()) builder.header("Authorization", "Bearer $sentToken")
         val response = suspendCancellableCoroutine<Response> { continuation ->
-            val call = client.newCall(builder.build())
+            val call = (if (screenshot) client.newBuilder().readTimeout(95, TimeUnit.SECONDS).callTimeout(100, TimeUnit.SECONDS).build() else client).newCall(builder.build())
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {

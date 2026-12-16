@@ -20,12 +20,17 @@
     "test:journey": "node tests/journey-browser.mjs",
     "test:trip-route": "node tests/trip-route-browser.mjs",
     "test:account": "node tests/account-panels-browser.mjs",
-    "test:notifications": "node tests/trip-notification-browser.mjs"
+    "test:notifications": "node tests/trip-notification-browser.mjs",
+    "test:trip-quick": "node tests/trip-quick-browser.mjs",
+    "test:trip-quick:live": "node tests/trip-quick-live.mjs",
+    "test:travel-import": "node tests/footprints-screenshots-browser.mjs"
   },
   "dependencies": {
     "@amap/amap-jsapi-loader": "^1.0.1",
     "@fontsource/space-grotesk": "^5.2.10",
+    "globe.gl": "^2.46.2",
     "html2canvas": "^1.4.1",
+    "lucide-react": "^1.91.0",
     "ogl": "^1.0.11",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",

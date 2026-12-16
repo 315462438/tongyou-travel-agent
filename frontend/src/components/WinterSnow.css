@@ -1,0 +1,404 @@
+/* ==========================================================================
+   冬日圣诞雪景层 + 圣诞冬夜皮肤（仅在 html[data-winter-snow='on'] 时生效）
+   关闭开关后立即还原原浅色主题；严格遵循 --glass-k 模糊规则与 >= 11px 字号。
+   ========================================================================== */
+
+.winter-snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 190;
+}
+
+.winter-snow-ctrl {
+  position: fixed;
+  left: 16px;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 195;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-family: var(--x-font);
+}
+
+.winter-snow-trigger {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: var(--x-r-pill);
+  border: 1px solid var(--x-glass-line);
+  background: var(--x-glass-strong);
+  color: var(--x-sky);
+  box-shadow: var(--x-glass-inner), var(--x-glass-shadow);
+  -webkit-backdrop-filter: blur(var(--x-glass-blur)) saturate(180%);
+  backdrop-filter: blur(var(--x-glass-blur)) saturate(180%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.18s ease, color 0.18s ease, background 0.18s ease;
+}
+
+.winter-snow-trigger:hover {
+  transform: translateY(-1px);
+  background: var(--x-raised);
+}
+
+.winter-snow-trigger[data-active='false'] {
+  color: var(--x-text-3);
+}
+
+.winter-snow-trigger:focus-visible,
+.winter-snow-panel button:focus-visible {
+  outline: 2px solid var(--x-sky);
+  outline-offset: 2px;
+}
+
+.winter-snow-panel {
+  width: 248px;
+  padding: 12px;
+  border-radius: var(--x-r-lg);
+  border: 1px solid var(--x-glass-line);
+  background: var(--x-glass-strong);
+  color: var(--x-text);
+  box-shadow: var(--x-glass-inner), var(--x-shadow-lg);
+  -webkit-backdrop-filter: blur(var(--x-glass-blur)) saturate(180%);
+  backdrop-filter: blur(var(--x-glass-blur)) saturate(180%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.winter-snow-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.winter-snow-head strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--x-text);
+}
+
+.winter-snow-badge {
+  padding: 2px 8px;
+  border-radius: var(--x-r-pill);
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--x-sky-96);
+  color: var(--x-sky);
+  border: 1px solid var(--x-line-soft);
+}
+
+/* 四档物理拨动滑轨开关：凹槽 + 弹性实体拨块 */
+.winter-snow-switch {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--x-line-soft);
+  box-shadow: inset 0 2px 4px rgba(15, 23, 42, 0.12);
+  user-select: none;
+  touch-action: none;
+}
+
+.winter-snow-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 4);
+  height: calc(100% - 6px);
+  border-radius: 9px;
+  background: linear-gradient(180deg, #ffffff 0%, #eaf2ff 100%);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 6px rgba(15, 23, 42, 0.18);
+  transform: translateX(calc(var(--snow-step, 0) * 100%));
+  transition: transform 0.24s cubic-bezier(0.34, 1.38, 0.64, 1);
+  pointer-events: none;
+}
+
+.winter-snow-thumb::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  transform: translateX(-50%);
+  background: rgba(37, 99, 235, 0.45);
+}
+
+.winter-snow-stop {
+  position: relative;
+  z-index: 1;
+  min-height: 32px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--x-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.winter-snow-stop[aria-checked='true'] {
+  color: var(--x-sky-30);
+  font-weight: 600;
+}
+
+.winter-snow-stop:focus-visible {
+  outline: 2px solid var(--x-sky);
+  outline-offset: -1px;
+}
+
+.winter-snow-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.winter-snow-action {
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: var(--x-r-md);
+  border: 1px solid var(--x-line-soft);
+  background: var(--x-raised);
+  color: var(--x-text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.winter-snow-action:hover:not(:disabled) {
+  border-color: var(--x-sky-74);
+  color: var(--x-sky);
+  background: var(--x-sky-96);
+}
+
+.winter-snow-action:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.winter-snow-tip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--x-text-3);
+}
+
+/* ==========================================================================
+   圣诞冬夜背景主题（开启雪景时生效，让白雪、彩灯、圣诞树与雪屋清晰梦幻）
+   ========================================================================== */
+html[data-winter-snow='on'] {
+  --winter-sky-bg:
+    radial-gradient(ellipse at 16% 6%, rgba(56, 189, 248, 0.24) 0%, transparent 46%),
+    radial-gradient(ellipse at 84% 12%, rgba(251, 191, 36, 0.14) 0%, transparent 42%),
+    radial-gradient(ellipse at 50% 96%, rgba(96, 165, 250, 0.18) 0%, transparent 52%),
+    linear-gradient(180deg, #081326 0%, #102446 52%, #183661 100%);
+  color-scheme: dark;
+}
+
+html[data-winter-snow='on'] body {
+  background: var(--winter-sky-bg);
+  color: #eef4ff;
+}
+
+html[data-winter-snow='on'] .app.journey-shell {
+  --journey-ink: #f1f6ff;
+  --journey-muted: #b7cae6;
+  --journey-card: rgba(16, 33, 62, 0.78);
+  --journey-line: rgba(147, 197, 253, 0.24);
+  --journey-bg: #0c1b36;
+  --journey-accent: #7cc0ff;
+}
+
+html[data-winter-snow='on'] .travel-stage,
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace,
+html[data-winter-snow='on'] .app.journey-shell .mobile-page,
+html[data-winter-snow='on'] .app.journey-shell .trips-overlay,
+html[data-winter-snow='on'] .app.journey-shell .ledger-shell,
+html[data-winter-snow='on'] .auth-page {
+  background: var(--winter-sky-bg);
+  color: #f1f6ff;
+}
+
+html[data-winter-snow='on'] .travel-tone-0 { --book: #1e3758; --book-ink: #d4e6ff; }
+html[data-winter-snow='on'] .travel-tone-1 { --book: #1d3c3a; --book-ink: #d2f0e4; }
+html[data-winter-snow='on'] .travel-tone-2 { --book: #422e2b; --book-ink: #f7dfd0; }
+html[data-winter-snow='on'] .travel-tone-3 { --book: #2f2c4e; --book-ink: #e2dcff; }
+html[data-winter-snow='on'] .travel-book { border-color: rgba(191, 219, 254, 0.22); }
+
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace {
+  --x-n100: #132544;
+  --x-n96: #182e52;
+  --x-n88: rgba(147, 197, 253, 0.24);
+  --x-n78: rgba(147, 197, 253, 0.36);
+  --x-n68: #9ab3d4;
+  --x-n60: #aec4e2;
+  --x-n50: #bfd2ec;
+  --x-n41: #d0dff5;
+  --x-n30: #e0ebfb;
+  --x-n20: #ebf2ff;
+  --x-n12: #f4f8ff;
+  --x-pine-96: #162b4d;
+  --x-pine-90: #213d6a;
+  --x-pine-44: #8bc4ff;
+  --x-sky-96: #162b4d;
+  --x-sky-90: #213d6a;
+  --x-cinnabar-96: #3d2028;
+  --x-cinnabar-90: #5c2d38;
+  --x-warn-96: #352b1c;
+  --x-warn-90: #4f4025;
+  --x-glass: rgba(16, 33, 62, 0.78);
+  --x-glass-strong: rgba(16, 33, 62, 0.88);
+  --x-glass-line: rgba(191, 219, 254, 0.24);
+  --tx-bg: #0c1b36;
+  --tx-surface: #132544;
+  --tx-surface-soft: #182e52;
+  --tx-ink: #f4f8ff;
+  --tx-muted: #b7cae6;
+  --tx-line: rgba(147, 197, 253, 0.22);
+  --tx-brand: #82c1ff;
+  --tx-brand-strong: #a7d5ff;
+  --tx-brand-soft: #1a3560;
+  --mobile-glass-fill: rgba(16, 33, 62, 0.68);
+  --mobile-glass-card: linear-gradient(135deg, rgba(24, 46, 82, 0.86), rgba(14, 30, 56, 0.82));
+  --mobile-glass-edge: rgba(191, 219, 254, 0.28);
+  --mobile-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 30px -16px rgba(0, 8, 24, 0.75);
+}
+
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace .inspiration-launchpad.simple {
+  background: rgba(15, 32, 60, 0.8);
+  border-color: rgba(191, 219, 254, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 16px 40px -14px rgba(4, 12, 28, 0.65);
+}
+
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace .inspiration-launchpad.simple:focus-within {
+  border-color: rgba(147, 197, 253, 0.72);
+}
+
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace .journey-ai-header {
+  background: rgba(10, 22, 44, 0.45);
+  border-bottom-color: rgba(147, 197, 253, 0.18);
+}
+
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace .journey-ai-tasks button {
+  background: rgba(17, 36, 68, 0.74);
+  border-color: rgba(147, 197, 253, 0.28);
+  color: #eaf2ff;
+}
+
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace .journey-ai-tasks button:hover {
+  background: rgba(29, 58, 104, 0.84);
+  border-color: rgba(191, 219, 254, 0.5);
+}
+
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace .guide-markdown .guide-table-wrap tbody tr:nth-child(even) {
+  background: rgba(26, 48, 86, 0.65);
+}
+
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace .guide-markdown .guide-day-heading {
+  background: linear-gradient(135deg, #1b3662, #152b4f);
+}
+
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace .guide-markdown blockquote {
+  background: linear-gradient(90deg, #1b3662, #152b4f);
+}
+
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace .web-toggle.on,
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace .deep-toggle.on {
+  color: #ffffff;
+}
+
+html[data-winter-snow='on'] .winter-snow-trigger,
+html[data-winter-snow='on'] .winter-snow-panel {
+  background: rgba(15, 33, 62, 0.86);
+  border-color: rgba(191, 219, 254, 0.34);
+  color: #f1f6ff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 28px -10px rgba(3, 10, 26, 0.75);
+}
+
+html[data-winter-snow='on'] .winter-snow-trigger {
+  color: #bae6fd;
+}
+
+html[data-winter-snow='on'] .winter-snow-head strong {
+  color: #f8fafc;
+}
+
+html[data-winter-snow='on'] .winter-snow-badge {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(147, 197, 253, 0.34);
+  color: #bae6fd;
+}
+
+html[data-winter-snow='on'] .winter-snow-switch {
+  background: rgba(6, 14, 30, 0.65);
+  border-color: rgba(147, 197, 253, 0.24);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+html[data-winter-snow='on'] .winter-snow-thumb {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  border-color: rgba(191, 219, 254, 0.6);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 2px 10px rgba(37, 99, 235, 0.55);
+}
+
+html[data-winter-snow='on'] .winter-snow-thumb::after {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+html[data-winter-snow='on'] .winter-snow-stop {
+  color: #b7cae6;
+}
+
+html[data-winter-snow='on'] .winter-snow-stop[aria-checked='true'] {
+  color: #ffffff;
+}
+
+html[data-winter-snow='on'] .winter-snow-action {
+  background: rgba(25, 49, 88, 0.85);
+  border-color: rgba(147, 197, 253, 0.26);
+  color: #eef4ff;
+}
+
+html[data-winter-snow='on'] .winter-snow-action:hover:not(:disabled) {
+  background: rgba(37, 74, 130, 0.92);
+  border-color: rgba(191, 219, 254, 0.55);
+  color: #ffffff;
+}
+
+html[data-winter-snow='on'] .winter-snow-tip {
+  color: #b7cae6;
+}
+
+@media (max-width: 720px) {
+  .winter-snow-ctrl {
+    left: 12px;
+    bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winter-snow-trigger,
+  .winter-snow-thumb,
+  .winter-snow-stop,
+  .winter-snow-action {
+    transition: none;
+  }
+}

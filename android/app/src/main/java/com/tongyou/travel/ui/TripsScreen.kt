@@ -234,17 +234,12 @@ fun parseTripDate(text: String, today: LocalDate = LocalDate.now()): String? {
                 item(key = "poll-" + poll["id"].string()) { PollCard(api, id, poll, pollBusy, { pollBusy = it }, focused = poll["id"].string() == focusPoll) { updated -> polls = polls.map { if (it["id"] == updated["id"]) updated else it } ; if (updated.isEmpty()) reload++ } }
             }
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (1..days).forEach { n ->
-                        val label = startDate.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it).plusDays(n - 1L) }.getOrNull() }?.let { "${it.monthValue}/${it.dayOfMonth}" }
-                        FilterChip(day == n, { day = n }, { Text("第 $n 天" + (label?.let { " · $it" } ?: "")) },
-                            trailingIcon = if (n in waitingDays) { { Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error)) } } else null)
-                    }
-                }
+                TripDayTabs(day, days, startDate, waitingDays) { day = it }
             }
             val title = (current["day_titles"] as? JsonObject)?.get(day.toString()).string()
             if (title.isNotBlank()) item { Text(title, style = MaterialTheme.typography.titleMedium) }
             val stops = current["stops"].array().map { it.obj() }.filter { it["day"].int() == day }
+            item { TripScreenshotImport(api, id, days) { reload++ } }
             if (stops.isNotEmpty()) item { DayMap(stops) }
             if (stops.isEmpty()) item { Text("这一天还没有安排。点右下角「加地点」开始。", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             // 这一天的投票紧跟在当天安排上面：住哪家、去哪个景点，在要决定的那天里决定
@@ -288,6 +283,24 @@ fun parseTripDate(text: String, today: LocalDate = LocalDate.now()): String? {
         "foods" -> FoodsSheet(api, id) { sheet = "" }
         "packing" -> PackingSheet(api, id, username) { sheet = "" }
         "tips" -> TipsSheet(api, id) { sheet = "" }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun TripDayTabs(day: Int, days: Int, startDate: String, waitingDays: Set<Int>, select: (Int) -> Unit) {
+    val start = remember(startDate) { runCatching { LocalDate.parse(startDate) }.getOrNull() }
+    val count = days.coerceAtLeast(1)
+    val selected = day.coerceIn(1, count)
+    PrimaryScrollableTabRow(selectedTabIndex = selected - 1, edgePadding = 0.dp, containerColor = Color.Transparent) {
+        for (n in 1..count) {
+            val date = start?.plusDays(n - 1L)
+            Tab(selected = n == selected, onClick = { select(n) }, text = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("第 $n 天" + (date?.let { " · ${it.monthValue}/${it.dayOfMonth}" } ?: ""), maxLines = 1)
+                    if (n in waitingDays) Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
+                }
+            })
+        }
     }
 }
 
