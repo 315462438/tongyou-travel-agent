@@ -2,6 +2,15 @@ export function coverCity(destination: string) {
   return destination.split(/[、,，→/;；\s]+/)[0].trim().slice(0, 12)
 }
 
+/** 真实热门不足一排时用备选补齐，否则剩下的卡片会被拉宽、图片糊成一条。 */
+export function fillCities(cities: string[], spare: string[], size = 4) {
+  const out = cities.slice(0, size)
+  for (const city of spare) {
+    if (out.length < size && !out.some((x) => x.includes(city) || city.includes(x))) out.push(city)
+  }
+  return out
+}
+
 // Both arguments are local calendar dates. UTC day arithmetic avoids DST jumps.
 export function tripCaption(start: string | undefined, days: number, today: string) {
   const time = Date.parse(start || '')

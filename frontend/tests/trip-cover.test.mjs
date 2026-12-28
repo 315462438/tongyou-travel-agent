@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverCity, tripCaption } from '../src/tripCover.ts'
+import { coverCity, tripCaption, fillCities } from '../src/tripCover.ts'
 
 test('cover uses first destination', () => {
   assert.equal(coverCity('杭州、上海'), '杭州')
@@ -15,4 +15,12 @@ test('calendar dates for planned, upcoming, ongoing and past trips', () => {
   assert.equal(at('2027-01-03').status, '已结束')
   assert.equal(tripCaption(undefined, 1, '2026-12-31').status, '规划中')
   assert.equal(tripCaption('2026-02-31', 1, '2026-12-31').dates, '日期待定')
+})
+
+test('inspiration row is always topped up to four distinct cities', () => {
+  const spare = ['杭州', '平潭岛', '武功山', '武汉']
+  assert.deepEqual(fillCities(['郑州'], spare), ['郑州', '杭州', '平潭岛', '武功山'])
+  assert.deepEqual(fillCities(['杭州市', '福建平潭岛'], spare), ['杭州市', '福建平潭岛', '武功山', '武汉'])
+  assert.deepEqual(fillCities(['东京', '大理', '延吉', '成都', '西安'], spare), ['东京', '大理', '延吉', '成都'])
+  assert.deepEqual(fillCities(spare, spare), spare)
 })

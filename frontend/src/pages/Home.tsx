@@ -8,6 +8,7 @@ import './JourneyShell.css'
 import './JourneyMotion.css'
 import { navigateWithMotion } from '../journeyMotion'
 import { lazyPage, prefetchPages } from '../lazyPage'
+import { fillCities } from '../tripCover'
 import TravelHome from './TravelHome'
 const Footprints = lazy(()=>import('./Footprints'))
 import TravelPet, { flyPetToAI, PetTaskBadge, PetTools, usePetPreferences } from '../components/TravelPet'
@@ -450,10 +451,11 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
       .catch(() => setOnboarding(null))
   }, [])
   const trendingDestinations = onboarding?.trending?.length ? onboarding.trending : FALLBACK_DESTINATIONS
+  const inspirationCities = fillCities(trendingDestinations, FALLBACK_DESTINATIONS)
   const trendingChips = buildTrendingChips(trendingDestinations, onboarding?.home_city || '')
   const starterChips = trendingChips.length ? trendingChips : CHIPS
   useEffect(() => {
-    const cities = Array.from(new Set([...trendingDestinations.slice(0, 4), '天堂寨']))
+    const cities = Array.from(new Set([...inspirationCities, '天堂寨']))
     if (!cities.length) return
     const params = new URLSearchParams()
     cities.forEach((city) => params.append('destinations', city))
@@ -1112,7 +1114,7 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
       />
 
       {!showTrips && !showLedger && !mobilePanel && <div className="travel-stage" inert={aiOpen}>
-        <TravelHome unread={notificationUnread} name={user.display_name || user.username} cities={trendingDestinations} covers={destinationCovers}
+        <TravelHome unread={notificationUnread} name={user.display_name || user.username} cities={inspirationCities} covers={destinationCovers}
           recent={convs[0]?.title}
           onResume={() => navigateWithMotion('rise', () => {
             if (cid === convs[0]?.id) setAiOpen(true)

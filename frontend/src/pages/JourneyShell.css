@@ -56,7 +56,7 @@
 .travel-resume span { text-align:left; }
 .travel-inspiration { margin-top:32px; }
 .travel-inspiration h2 { font-size:21px; }
-.travel-destinations { grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:16px;margin-top:16px; }
+.travel-destinations { grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:16px; }
 .travel-home .travel-destination { padding:18px;min-height:158px;align-items:flex-end;justify-content:space-between;font-size:18px;overflow-wrap:anywhere; }
 .travel-destination svg { flex:none; }
 .travel-loading,.travel-empty,.travel-start { min-height:256px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px; }
