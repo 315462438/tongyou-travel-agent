@@ -7,6 +7,7 @@ import './MobileGlass.css'
 import './JourneyShell.css'
 import './JourneyMotion.css'
 import { navigateWithMotion } from '../journeyMotion'
+import { lazyPage, prefetchPages } from '../lazyPage'
 import TravelHome from './TravelHome'
 const Footprints = lazy(()=>import('./Footprints'))
 import TravelPet, { flyPetToAI, PetTaskBadge, PetTools, usePetPreferences } from '../components/TravelPet'
@@ -60,8 +61,10 @@ import {
   type LayoutMode,
   wantsNearby, currentLocation } from '../interaction'
 
-const TripsOverlay = lazy(() => import('./Trips'))
-const Ledger = lazy(() => import('./Ledger'))
+const loadTrips = () => import('./Trips')
+const loadLedger = () => import('./Ledger')
+const TripsOverlay = lazyPage(loadTrips)
+const Ledger = lazyPage(loadLedger)
 import { PlaceCards, Suggestions, type PlaceCard } from '../components/PlaceCards'
 const SocialHub = lazy(() => import('../components/SocialHub'))
 
@@ -737,6 +740,8 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
     setCollapsed(true)
     setAiOpen(false)
   }, [])
+
+  useEffect(() => prefetchPages([loadTrips, loadLedger]), [])
 
   const openMobileTrips = useCallback(() => {
     setMobilePanel(null)

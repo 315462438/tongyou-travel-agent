@@ -65,7 +65,7 @@ for (const [name,width,height,dark,android,motion] of [
 
   await page.screenshot({animations:'disabled',path:`${out}/${name}-${label}.png`})
  }
- const hit=async locator=>{await locator.scrollIntoViewIfNeeded();assert.ok(await locator.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}),'control reachable')}
+ const hit=async locator=>{await page.waitForFunction(()=>!document.documentElement.dataset.journeyMotion);await locator.scrollIntoViewIfNeeded();assert.ok(await locator.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}),'control reachable')}
  await hit(page.getByLabel('问 AI',{exact:true}))
  await page.locator('.travel-resume').waitFor()
  await page.locator('.album-photo').evaluateAll(images=>Promise.all(images.map(img=>img.decode())))
@@ -123,6 +123,16 @@ for (const [name,width,height,dark,android,motion] of [
    await page.evaluate(()=>document.getAnimations().filter(a=>a.playState==='paused'&&a.animationName?.startsWith('journey-')).forEach(a=>a.play()))
    await page.waitForFunction(()=>!document.documentElement.dataset.journeyMotion)
   }
+  // A real click during the transition must reach the control, exactly once.
+  const at=async tab=>{const b=await nav.getByRole('button',{name:tab,exact:true}).boundingBox();return [b.x+b.width/2,b.y+b.height/2]}
+  const [accountTab,travelTab]=[await at('我的'),await at('旅行')]
+  const before=await page.evaluate(()=>window.journeyMoves.length)
+  await page.mouse.click(...accountTab)
+  await page.waitForFunction(()=>document.getAnimations().some(a=>a.animationName==='journey-arrive'))
+  await page.mouse.click(...travelTab)
+  await page.waitForFunction(()=>!document.documentElement.dataset.journeyMotion)
+  assert.equal(await nav.getAttribute('data-active'),'travel','click during transition is not lost')
+  assert.deepEqual(await page.evaluate(n=>window.journeyMoves.slice(n),before),['next','previous'])
   await nav.evaluate(e=>{const b=e.querySelectorAll('button'); b[1].click();b[2].click();b[0].click()})
   await page.waitForFunction(()=>!document.documentElement.dataset.journeyMotion)
   assert.equal(await nav.getAttribute('data-active'),'travel')

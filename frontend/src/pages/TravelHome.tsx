@@ -6,7 +6,7 @@ import flight from '../assets/travel-1436491865332-7a61a109cc05.webp'
 import lake from '../assets/travel-1476514525535-07fb3b4ae5f1.webp'
 import beach from '../assets/travel-1507525428034-b723cf961d3e.webp'
 import hills from '../assets/travel-1469474968028-56623f02e42e.webp'
-import { API, authFetch } from '../api'
+import { API, authFetch, cached, viewCache } from '../api'
 
 import { pickNavUrl, type NavLinks } from '../interaction'
 
@@ -47,28 +47,33 @@ export default function TravelHome({ name, recent, onResume, cities, covers, unr
   onTrip: (id: string, source?: HTMLButtonElement) => void; onAll: () => void; onCreate: () => void
   onAsk: (prompt?: string) => void; onNotifications: () => void
 }) {
-  const [trips, setTrips] = useState<Trip[]>([])
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [trips, setTrips] = useState<Trip[]>(() => cached<Trip[]>('trips') ?? [])
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>(() => viewCache.has('trips') ? 'ready' : 'loading')
   const [retry, setRetry] = useState(0)
   // 出行期间（或临出发）首页先给今天的安排，不用再去翻行程
-  const [today, setToday] = useState<TodayTrip | null>(null)
+  const [today, setToday] = useState<TodayTrip | null>(() => cached<TodayTrip | null>(`today:${localDate()}`) ?? null)
   useEffect(() => {
     const controller = new AbortController()
-    authFetch(`${API}/trips/today?date=${localDate()}`, { signal: controller.signal })
-      .then(async r => { if (r.ok) setToday((await r.json()).trip) }).catch(() => {})
+    const date = localDate()
+    authFetch(`${API}/trips/today?date=${date}`, { signal: controller.signal })
+      .then(async r => {
+        if (!r.ok) return
+        const { trip } = await r.json()
+        if (!controller.signal.aborted) { setToday(trip); viewCache.set(`today:${date}`, trip) }
+      }).catch(() => {})
     return () => controller.abort()
   }, [retry])
   useEffect(() => {
     const controller = new AbortController()
-    setState('loading')
+    if (!viewCache.has('trips')) setState('loading')
     authFetch(`${API}/trips`, { signal: controller.signal }).then(async r => {
       if (!r.ok) throw new Error('trips')
       const data = await r.json()
-      if (!controller.signal.aborted) { setTrips(data); setState('ready') }
-    }).catch(() => { if (!controller.signal.aborted) setState('error') })
+      if (!controller.signal.aborted) { setTrips(data); setState('ready'); viewCache.set('trips', data) }
+    }).catch(() => { if (!controller.signal.aborted && !viewCache.has('trips')) setState('error') })
     return () => controller.abort()
   }, [retry])
-  const [album, setAlbum] = useState<Record<string, string>>({})
+  const [album, setAlbum] = useState<Record<string, string>>(() => cached<Record<string, string>>('album') ?? {})
   const visible = trips.slice(0, 4)
   const params = new URLSearchParams()
   for (const city of new Set(visible.map(t => coverCity(t.destination || '')))) {
@@ -80,7 +85,7 @@ export default function TravelHome({ name, recent, onResume, cities, covers, unr
     const controller = new AbortController()
     authFetch(`${API}/onboarding/covers?${query}`, { signal: controller.signal })
       .then(r => r.ok ? r.json() : null)
-      .then(data => { if (!controller.signal.aborted && data?.covers) setAlbum(data.covers) })
+      .then(data => { if (!controller.signal.aborted && data?.covers) { setAlbum(data.covers); viewCache.set('album', data.covers) } })
       .catch(() => {})
     return () => controller.abort()
   }, [query])

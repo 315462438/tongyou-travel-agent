@@ -91,6 +91,12 @@ async def security_headers(request, call_next):
     # 降级到 http 时不发——既满足高德校验，也保住 no-referrer 想防的那部分。
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     resp.headers.setdefault("X-Frame-Options", "DENY")
+    if request.url.path.startswith("/assets/") and resp.status_code in (200, 304):
+        # 文件名带内容哈希，内容变了文件名就变，可以永久缓存
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif resp.headers.get("content-type", "").startswith("text/html"):
+        # 入口页每次都要校验，否则发版后还会拿旧文件名
+        resp.headers.setdefault("Cache-Control", "no-cache")
     return resp
 
 app.include_router(mini_import_router)

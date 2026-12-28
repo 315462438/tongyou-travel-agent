@@ -25,7 +25,7 @@ import { InlineStopField, StopDaySelect } from '../components/TripQuickEdit'
 import { guardedEdit, patchTripStop, reverseEdit } from '../tripQuickEdit'
 import PlaceDetails from './PlaceDetails'
 import { useToast } from '../components/toast-context'
-import { API, authFetch } from '../api'
+import { API, authFetch, cached, viewCache } from '../api'
 import { formatTripTimeRange, mergeTripPresence, pickNavUrl, prepareMarkdown, sameChatMessages } from '../interaction'
 import { composeShareGuide } from '../lib/guideComposer'
 import { renderShareGuideHtml } from '../lib/htmlRenderer'
@@ -1384,7 +1384,7 @@ export default function TripsOverlay({
 function TripList({ onOpen, mobile, initialCreate }: { onOpen: (id: string) => void; mobile: boolean; initialCreate: boolean }) {
   const [showCreate, setShowCreate] = useState(initialCreate)
 
-  const [trips, setTrips] = useState<TripSummary[] | null>(null)
+  const [trips, setTrips] = useState<TripSummary[] | null>(() => cached<TripSummary[]>('trips') ?? null)
   const [title, setTitle] = useState('')
   const [dest, setDest] = useState('')
   const [startDate, setStartDate] = useState('')
@@ -1393,15 +1393,19 @@ function TripList({ onOpen, mobile, initialCreate }: { onOpen: (id: string) => v
   const { notify } = useToast()
 
   useEffect(() => {
+    let alive = true
     authFetch(`${API}/trips`)
       .then(async (r) => {
         if (!r.ok) throw new Error()
-        setTrips(await r.json())
+        const data = await r.json()
+        if (alive) { setTrips(data); viewCache.set('trips', data) }
       })
       .catch(() => {
-        setTrips([])
+        if (!alive) return
+        setTrips((cur) => cur ?? [])
         notify('行程列表加载失败，请稍后重试', 'error')
       })
+    return () => { alive = false }
   }, [notify])
 
   const removeTrip = async (t: TripSummary) => {
@@ -1414,6 +1418,8 @@ function TripList({ onOpen, mobile, initialCreate }: { onOpen: (id: string) => v
         throw new Error(body?.detail || '操作失败，请重试')
       }
       setTrips((list) => (list || []).filter((x) => x.id !== t.id))
+      viewCache.set('trips', (cached<TripSummary[]>('trips') || []).filter((x) => x.id !== t.id))
+      viewCache.delete(`trip:${t.id}`)
       notify(owned ? '行程已删除' : '已退出行程', 'success')
     } catch (error) { notify(error instanceof Error ? error.message : '网络异常，请重试', 'error') }
   }
@@ -1950,7 +1956,8 @@ function TripBoard({
   }, [compact])
   const [sharePreview, setSharePreview] = useState(false)
   const [mobileMenu, setMobileMenu] = useState<'more' | 'members' | 'export' | null>(null)
-  const [trip, setTrip] = useState<TripDetail | null>(null)
+  const [trip, setTrip] = useState<TripDetail | null>(() => cached<TripDetail>(`trip:${tripId}`) ?? null)
+  useEffect(() => { if (trip) viewCache.set(`trip:${tripId}`, trip) }, [trip, tripId])
   const [issues, setIssues] = useState<TripIssue[]>([])
   const [, setTicketTotal] = useState(0)
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
