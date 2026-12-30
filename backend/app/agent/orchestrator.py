@@ -145,7 +145,7 @@ def _strip_toolcall_leak(text: str) -> str:
 def _build_image_context(sources: list[dict]) -> tuple[dict, str]:
     """聚合来源图片 → (名称→代理URL 映射, prompt 追加块)。无图返回 ({}, "")。
 
-    景点图来自高德、酒店图来自携程、灵感图来自小红书；按名称去重，总量限 10 张。
+    景点图和酒店图来自高德、灵感图来自小红书；按名称去重，总量限 10 张。
     """
     seen: set[str] = set()
     spots: list[str] = []
@@ -159,7 +159,7 @@ def _build_image_context(sources: list[dict]) -> tuple[dict, str]:
                 continue
             seen.add(name)
             image_map[name] = f"/travel/api/img?u={_urlquote(url, safe='')}"
-            if s.get("site") == "ctrip":
+            if s.get("site") in ("amap_hotel", "ctrip"):  # ctrip：改造前的旧来源
                 hotels.append(name)
             elif s.get("site") == "xhs":
                 inspirations.append(name)
@@ -1090,7 +1090,7 @@ def _last_sources_and_dest(cid: str) -> tuple[list[dict], str]:
 
 
 def _is_hotel_source(s: dict) -> bool:
-    return s.get("site") == "ctrip" or "酒店" in (s.get("title") or "")
+    return bool(s.get("hotel")) or s.get("site") == "ctrip" or "酒店" in (s.get("title") or "")
 
 
 def decide_revision(
@@ -1199,7 +1199,7 @@ ITINERARY_SYSTEM = (
     "2. 每日行程（## Day 1 / Day 2...，每天上午/下午/晚上；每个时段给出具体地点、"
     "建议停留时长、时段间交通方式与耗时、涉及花费的写人均参考价；安排相近区域避免绕路）\n"
     "3. 必吃美食清单\n"
-    "4. 住宿推荐：若参考资料中含「携程实时酒店列表」，按用户预算从中选 2-3 家"
+    "4. 住宿推荐：若参考资料中含酒店列表或酒店推荐，按用户预算从中选 2-3 家"
     "真实酒店（名称/位置/评分，有价格才写价格），说明选择理由；"
     "无酒店资料则直接按区域给住宿建议，不编造酒店名，"
     "也**不要向用户解释「本轮资料不含酒店列表」这类内部原因**（用户不关心系统抓了什么）\n"
@@ -1399,6 +1399,8 @@ async def collect_sources(
     # 高德（~0.5s）与小红书没有数据依赖：先起任务，和小红书同时跑，用到时再收。
     # _collect_amap 内部吞掉单城异常，任务不会带着未取的异常被丢弃。
     amap_task = asyncio.create_task(_collect_amap(cid, pref))  # 多城逐城，可能多条
+    hotel_cities = _hotel_cities(pref, user_text) if hotel_needed else []
+    hotel_task = asyncio.create_task(_collect_amap_hotels(cid, hotel_cities))
     # Phase 59：攻略/路线/美食来源优先小红书。
     # 2026-10-14 改回**先小红书、按收成再决定开不开浏览器**：详情改为直读笔记页后，小红书
     # 一轮只要搜索 ~15s + 每篇 ~0.5s，比浏览器道（开 Chrome + 必应 + 逐页打开）快得多。
@@ -1423,20 +1425,27 @@ async def collect_sources(
         if reused and search_mode == "skip":
             search_mode = "light"
     site_sources: list[dict] = await wait_cancellable(cid, amap_task)
+    site_sources += await wait_cancellable(cid, hotel_task)
     site_sources += xhs_sources
-    if search_mode == "skip":
+    if search_mode == "skip" and not hotel_needed:
         _progress(cid, "小红书资料充足，跳过网页搜索")
     # 2026-10-15：网页资料先走联网搜索 API（纯 HTTP ~2s，结果自带正文），拿到了就不再开浏览器搜必应。
     api_sources: list[dict] | None = None
-    if search_mode != "skip":
-        api_sources = await _collect_web_api(cid, pref, _build_queries(pref, intent),
-                                             light=search_mode == "light")
+    # intent=hotel 时整轮都是酒店查询；路线里顺带问酒店时，在攻略查询之外另加酒店查询。
+    hotel_queries = _hotel_queries(hotel_cities) if hotel_needed else []
+    if intent != "hotel" and len(hotel_cities) == 1:
+        hotel_queries = hotel_queries[:1]  # 和 2 个攻略查询凑成一批发完，不多等一轮
+    guide_queries = [] if search_mode == "skip" or intent == "hotel" else _build_queries(pref, intent)
+    if guide_queries or hotel_queries:
+        api_sources = await _collect_web_api(cid, pref, guide_queries, light=search_mode == "light",
+                                             hotel_queries=hotel_queries)
         if api_sources:
             search_mode = "skip"
-    # 小红书/搜索 API 资料足够 + 不需要携程酒店 → 完全不用开浏览器（跳过整个浏览器会话，最大提速）
-    need_browser = hotel_needed or search_mode != "skip" or (
-        intent != "hotel" and settings.site_routing_enabled and settings.xhs_enabled
-    )
+    # 浏览器只剩一个用途：联网搜索整体不可用时兜底。2026-12-30 起带酒店需求的一轮永远不开——
+    # 线上每次都是等 22s 启动失败、一条携程数据都拿不到，酒店改走上面两路 HTTP。
+    need_browser = not hotel_needed and (search_mode != "skip" or (
+        settings.site_routing_enabled and settings.xhs_enabled
+    ))
     # 2026-08-13 修复：浏览器块（acquire 排队/启动/抓取）全程包 try——任何非取消异常都在
     # 这里消化，**绝不冒进 LangGraph 的 arun_with_retry**（线上实测：xhs MCP 500 +
     # BrowserAcquireTimeout 让 collect 节点被重试 3 次，每次再等 2-5 分钟，用户看到"无限
@@ -1451,10 +1460,7 @@ async def collect_sources(
                     cancel_check=lambda: _cancel_check(cid),
                 ) as chrome:
                     browser = BrowserTool(chrome=chrome)
-                    if hotel_needed:
-                        site_sources += await _collect_from_routed_site(cid, pref, "hotel", browser, user_id, user_text)
-                    if intent != "hotel":
-                        site_sources += await _collect_from_routed_site(cid, pref, intent, browser, user_id, user_text)
+                    site_sources += await _collect_from_routed_site(cid, pref, intent, browser, user_id)
                     if search_mode != "skip":
                         if api_sources is not None:
                             _progress(cid, "联网搜索没有拿到可用资料，改用浏览器搜索…")
@@ -1484,8 +1490,9 @@ async def collect_sources(
     return sources, False
 
 
-async def research_more(cid: str, pref: Preference, queries: list[str], user_id: str = "") -> list[dict]:
-    """针对自检提出的缺口补搜一轮（Phase 14 research 节点用）。"""
+async def research_more(cid: str, pref: Preference, queries: list[str], user_id: str = "",
+                        allow_browser: bool = True) -> list[dict]:
+    """针对自检提出的缺口补搜一轮（Phase 14 research 节点用）。allow_browser=False：只用联网搜索。"""
     if not queries:
         return []
     _progress(cid, f"正在补充资料：{('、'.join(queries))[:40]}…")
@@ -1495,8 +1502,8 @@ async def research_more(cid: str, pref: Preference, queries: list[str], user_id:
     import time as _time
 
     api = await _collect_web_api(cid, pref, queries[:3], light=False)
-    if api:
-        return api
+    if api or not allow_browser:
+        return api or []
 
     budget = settings.guide_research_budget_s
     deadline = _time.monotonic() + budget
@@ -1677,7 +1684,7 @@ _STAY_WORDS = ("住", "酒店", "宾馆", "民宿", "客栈", "度假村", "度�
 def rank_cities_by_stay_intent(cities: list[str], user_text: str, pref: Preference) -> list[str]:
     """按「用户在哪座城市表达了住宿意图」重排（纯函数，无 LLM 调用）。
 
-    2026-08-01：携程逐城抓取有 `ctrip_hotel_max_cities` 上限，原来按目的地串的**字面
+    2026-08-01：酒店逐城查询有 `hotel_max_cities` 上限，原来按目的地串的**字面
     顺序**取前 N——而那个顺序只是模型列城市时的偶然排列。用户说「主要想在仙本那住
     度假酒店」，仙本那却可能排在被砍掉的位置。这里把明确表达住宿意图的城市提前，
     其余保持原序（稳定排序，单城/无意图时行为完全不变）。
@@ -1703,11 +1710,9 @@ def rank_cities_by_stay_intent(cities: list[str], user_text: str, pref: Preferen
 
 async def _collect_from_routed_site(
     cid: str, pref: Preference, intent: str, browser: BrowserTool, user_id: str = "",
-    user_text: str = "",
 ) -> list[dict]:
-    """站点路由抓取：酒店 → 携程；路线/攻略 → 小红书。复用全轮共享的浏览器会话。
+    """站点路由抓取：路线/攻略 → 小红书（`xhs_enabled` 才有）。复用全轮共享的浏览器会话。
 
-    携程城市 ID 三级解析：静态表 → DB 缓存 → 页面动态解析。
     登录墙时向对话流写 handoff 卡片消息，等用户手动登录；
     任何失败/超时都返回 []，由公开搜索兜底，不阻塞整体流程。
     """
@@ -1715,39 +1720,10 @@ async def _collect_from_routed_site(
         return []
     from app.agent.cancel import TurnCancelled
 
-    site_name = "站点"
+    target = route_for_intent(intent, pref.destination)
+    if target is None:
+        return []
     try:
-        if intent == "hotel":
-            # 多城行程：destination 可能是「武汉、开封、洛阳、西安」整串——拆开逐城定位，
-            # 整串当一个城市名查携程必然失败（踩坑）。上限 N 城防止整轮被酒店抓取拖太长。
-            cities = site_router.split_cities(pref.destination)
-            if not cities:
-                return []
-            site_name = "携程"
-            _progress(cid, "检测到酒店需求，正在打开携程…")
-            cities = rank_cities_by_stay_intent(cities, user_text, pref)
-            capped = cities[:settings.ctrip_hotel_max_cities]
-            if len(cities) > len(capped):
-                _progress(cid, f"多城行程：先查前 {len(capped)} 城（{'、'.join(capped)}）的携程实价，"
-                               "其余城市用公开搜索补充")
-            results: list[dict] = []
-            for dest in capped:
-                city_id = site_router.lookup_ctrip_city_id(dest)
-                if city_id is None:
-                    _progress(cid, f"正在携程定位「{dest}」…")
-                    city_id = await browser.resolve_ctrip_city(dest)
-                    if city_id is None:
-                        _progress(cid, f"携程暂无法定位「{dest}」，该城改用公开搜索来源")
-                        continue
-                    site_router.remember_ctrip_city_id(dest, city_id)
-                target = site_router.ctrip_target(city_id)
-                results += await _collect_with(cid, pref, target, browser, user_id, dest=dest)
-            return results
-
-        target = route_for_intent(intent, pref.destination)
-        if target is None:
-            return []
-        site_name = target.name
         _progress(cid, f"检测到路线规划需求，正在打开{target.name}…")
         return await _collect_with(cid, pref, target, browser, user_id)
     except TurnCancelled:
@@ -1757,7 +1733,7 @@ async def _collect_from_routed_site(
         return []
     except Exception:  # noqa: BLE001 — 站点路由失败不阻塞主流程
         logger.warning("site routing (%s) failed", intent, exc_info=True)
-        _progress(cid, f"{site_name}抓取失败，改用公开搜索来源")
+        _progress(cid, f"{target.name}抓取失败，改用公开搜索来源")
         return []
 
 
@@ -1801,7 +1777,7 @@ def reuse_recent_xhs_sources(
       · 小红书图片 URL 有效期 24h（20h→200 / 39h→403）→ 超 `xhs_reuse_image_max_hours`
         清空 images，否则整版破图；
       · 高德天气是逐日预报必须重取（秒级零成本），高德 POI 图不过期但重取也便宜 → 不复用；
-      · 携程酒店价格/房态实时 → 绝不复用。
+      · 酒店价格随时变，重取也只要几秒 → 不复用。
 
     不复用的情形：功能关闭 / 沿途中转轮（语料是「A到B沿途」，与终点城市攻略不是一回事）/
     用户明确要求重新搜索 / 无目的地 / 没有命中窗口内的同城会话。
@@ -1992,8 +1968,30 @@ async def _collect_amap(cid: str, pref: Preference) -> list[dict]:
     return sources
 
 
+async def _collect_amap_hotels(cid: str, cities: list[str]) -> list[dict]:
+    """高德酒店列表（2026-12-30）：逐城并行，约 0.5s。境外城市高德没有数据，靠联网搜索补。"""
+    from app import observability as obs
+    from app.tools.amap import build_hotel_source, enabled
+    from app.tools.geocode import known_overseas_city
+
+    cities = [c for c in cities if not known_overseas_city(c)]
+    if not enabled() or not cities:
+        return []
+    with obs.span("amap_hotels", input_data="、".join(cities)) as _s:
+        found = await asyncio.gather(*(build_hotel_source(c) for c in cities), return_exceptions=True)
+        sources = [s for s in found if isinstance(s, dict)]
+        for city, result in zip(cities, found):
+            if isinstance(result, Exception):  # 单城失败不拖垮其余城市
+                logger.warning("amap hotels failed for %s: %s", city, result)
+        if _s is not None:
+            _s.update(output={"cities": len(sources)})
+    if sources:
+        _progress(cid, f"已获取高德酒店列表（{len(sources)} 个城市）")
+    return sources
+
+
 # 共享浏览器当前「登录归属」的用户（Phase 15）：切用户时先清 cookie，
-# 避免 A 的携程登录态被 B 复用。进程重启后为 None（首次使用会保守清一次）。
+# 避免 A 的站点登录态被 B 复用。进程重启后为 None（首次使用会保守清一次）。
 _browser_login_user: str | None = None
 
 
@@ -2040,22 +2038,34 @@ async def _expire_stale_logins(cid: str, user_id: str) -> None:
 
 
 async def _collect_with(
-    cid: str, pref: Preference, target, browser, user_id: str = "", dest: str = "",
+    cid: str, pref: Preference, target, browser, user_id: str = "",
 ) -> list[dict]:
-    """`dest` 覆盖相关性校验用的目的地——多城逐城抓时必须传**当前这一城**，
-    否则拿整串「吉隆坡、仙本那、亚庇」去校验单城页面必然不匹配（2026-08-01 事故）。"""
-    check_dest = dest or pref.destination
     return await collect_via_site(
         target, browser,
         cid=cid,  # 停止按钮：登录墙/浏览器步骤可被取消
         progress=lambda text, meta=None: _progress(cid, text, meta=meta),
         summarize=summarize_page,
         screenshot_path=handoff_screenshot_path(cid),
-        # 站点来源必须严格含目的地：携程等站点会按 profile 记忆展示别的城市，
-        # 泛旅行关键词校验挡不住错城市页面（踩过坑：查成都抓到上海酒店页）
-        is_relevant=lambda title, text: _dest_in_page(check_dest, title, text),
+        # 站点来源必须严格含目的地：站点会按 profile 记忆展示别的城市，
+        # 泛旅行关键词校验挡不住错城市页面
+        is_relevant=lambda title, text: _dest_in_page(pref.destination, title, text),
         user_id=user_id,
     )
+
+
+def _hotel_cities(pref: Preference, user_text: str) -> list[str]:
+    """本轮要查酒店的城市：明确说想住哪的城市排前面，再按上限截断。"""
+    cities = site_router.split_cities(pref.destination)
+    return rank_cities_by_stay_intent(cities, user_text, pref)[:settings.hotel_max_cities]
+
+
+def _hotel_queries(cities: list[str]) -> list[str]:
+    """酒店搜索词（最多 3 个，一批发完）。单城从推荐、区域、价格三个角度查，多城每城一个。"""
+    if len(cities) == 1:
+        return [f"{cities[0]} 酒店推荐 住宿攻略",
+                f"{cities[0]} 住哪个区域方便 酒店性价比",
+                f"{cities[0]} 酒店 价格 每晚多少钱"]
+    return [f"{c} 酒店推荐 住宿攻略" for c in cities[:3]]
 
 
 def _build_queries(pref: Preference, intent: str = "general") -> list[str]:
@@ -2069,10 +2079,7 @@ def _build_queries(pref: Preference, intent: str = "general") -> list[str]:
     cities = split_cities(pref.destination)[:3] or [pref.destination or "热门目的地"]
     days = f"{pref.days}天" if pref.days else ""
     if intent == "hotel":
-        if len(cities) == 1:
-            return [f"{cities[0]} 酒店推荐 住宿攻略".strip(),
-                    f"{cities[0]} 住哪个区域方便 酒店性价比"]
-        return [f"{c} 酒店推荐 住宿攻略".strip() for c in cities]
+        return _hotel_queries(cities)
     if len(cities) == 1:
         return [f"{cities[0]} {days}旅游攻略 行程".strip(),
                 f"{cities[0]} 必去景点 必吃美食推荐"]
@@ -2080,20 +2087,27 @@ def _build_queries(pref: Preference, intent: str = "general") -> list[str]:
 
 
 async def _collect_web_api(cid: str, pref: Preference, queries: list[str],
-                           light: bool = False) -> list[dict] | None:
-    """联网搜索 API 采集（2026-10-15）。多个查询并行（接口限 3 QPS，最多 3 个），结果去重、过滤后
+                           light: bool = False, hotel_queries: list[str] | None = None) -> list[dict] | None:
+    """联网搜索 API 采集（2026-10-15）。多个查询并行（接口限 3 QPS，每批最多 3 个），结果去重、过滤后
     转成与浏览器采集同格式的来源。返回 None = 未启用或全部失败（调用方回退浏览器）；[] = 搜到了但没可用的。
+
+    hotel_queries 不受 light 影响，结果带 `hotel: True`——下一轮判断「已有酒店资料」靠这个标记，不靠猜标题。
     """
     from app.agent.cancel import check as _cancel_check
     from app.agent.source_pages import save_page
     from app.tools import web_search_api
 
+    queries = queries[:1] if light else queries[:3]
+    guide_count = len(queries)
+    queries = queries + (hotel_queries or [])
     if not web_search_api.enabled() or not queries:
         return None
     _cancel_check(cid)
-    queries = queries[:1] if light else queries[:3]
     _progress(cid, "正在联网搜索：" + "；".join(queries)[:48])
-    batches = await asyncio.gather(*(web_search_api.search(q) for q in queries))
+    batches: list[list[dict]] = []
+    for i in range(0, len(queries), 3):
+        batches += await asyncio.gather(*(web_search_api.search(q) for q in queries[i:i + 3]))
+        _cancel_check(cid)
     if not any(batches):
         return None
     _cancel_check(cid)
@@ -2103,7 +2117,7 @@ async def _collect_web_api(cid: str, pref: Preference, queries: list[str],
     limit = 6 if light else 10
     # 各查询轮流取，避免第一个查询的结果占满名额
     for rank in range(max(len(b) for b in batches)):
-        for batch in batches:
+        for index, batch in enumerate(batches):
             if rank >= len(batch) or len(sources) >= limit:
                 continue
             it = batch[rank]
@@ -2122,6 +2136,8 @@ async def _collect_web_api(cid: str, pref: Preference, queries: list[str],
                 src["published"] = it["published"]
             if page_id:
                 src["page_id"] = page_id
+            if index >= guide_count:
+                src["hotel"] = True
             sources.append(src)
     _progress(cid, f"已获取 {len(sources)} 篇网页资料（联网搜索）")
     return sources

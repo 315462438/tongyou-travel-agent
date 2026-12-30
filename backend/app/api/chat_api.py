@@ -58,6 +58,12 @@ _SUBAGENT_HEAVY = ("prompt_full", "output")
 def _light_meta(meta: dict | None) -> dict | None:
     if not isinstance(meta, dict):
         return meta
+    # 来源的 summary 是给模型看的资料摘录，三端都只显示标题和链接，却占典型会话体积的三分之一。
+    # 只在返回时去掉，库里保留——多轮修改复用来源要读它。
+    sources = meta.get("sources")
+    if isinstance(sources, list):
+        meta = {**meta, "sources": [{k: v for k, v in s.items() if k != "summary"}
+                                    if isinstance(s, dict) else s for s in sources]}
     runs = meta.get("subagents")
     if not isinstance(runs, list):
         return meta

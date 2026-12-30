@@ -118,6 +118,11 @@ fun parseTripDate(text: String, today: LocalDate = LocalDate.now()): String? {
     }
 }
 
+/** 行程轮询结果并入当前行程：服务端说没变时只换在线状态，否则整份替换。 */
+internal fun mergeTripPoll(current: JsonObject?, reply: JsonObject): JsonObject =
+    if (current == null || !reply["unchanged"].bool()) reply
+    else JsonObject(current + reply.filterKeys { it == "members" || it == "ai_status" })
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun TripDetailScreen(api: TravelService, id: String, username: String, back: () -> Unit, external: (String) -> Unit, notification: TripNotification? = null, openLedger: () -> Unit) {
     var trip by remember { mutableStateOf<JsonObject?>(null) }
@@ -142,9 +147,12 @@ fun parseTripDate(text: String, today: LocalDate = LocalDate.now()): String? {
     LaunchedEffect(reload, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             // 同伴的改动 5 秒内能看到；有弹窗开着时不刷新，免得打断输入
+            var since = ""  // 第一次（含操作后的刷新、切回前台）取全量，之后没变化就只收在线状态
             while (isActive) {
                 if (trip == null || (sheet.isEmpty() && !adding && editing == null)) {
-                    call({ error = it }) { api.request("GET", "trips/$id").obj() }?.let { trip = it }
+                    call({ error = it }) { api.request("GET", "trips/$id", query = if (since.isBlank()) emptyList() else listOf("since" to since)).obj() }?.let {
+                        trip = mergeTripPoll(trip, it); since = trip?.get("updated_at").string()
+                    }
                     call({}) { api.request("GET", "trips/$id/polls").array().map { it.obj() } }?.let { polls = it }
                     if (!notificationConsumed && notification != null && trip != null) {
                         val resolved = notification.resolve(trip?.get("days").int().coerceAtLeast(1), polls, day)
@@ -483,12 +491,23 @@ fun parseTripDate(text: String, today: LocalDate = LocalDate.now()): String? {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
+    suspend fun refresh() {
+        val after = messages.lastOrNull()?.get("id").string()
+        call({ error = it }) {
+            val rows = try {
+                api.request("GET", "trips/$tripId/chat", query = if (after.isBlank()) emptyList() else listOf("after" to after))
+            } catch (e: ApiFailure) {  // 游标那条被删了：取完整窗口，不然会一直报错
+                if (after.isBlank() || e.status != 400) throw e
+                api.request("GET", "trips/$tripId/chat")
+            }
+            rows.array().map { it.obj() }
+        }
+            ?.let { fresh -> if (fresh.isNotEmpty()) messages = (messages + fresh).distinctBy { it["id"].string() } }
+    }
     LaunchedEffect(Unit) {
         call({}) { api.request("POST", "trips/$tripId/chat/read") }
         while (isActive) {
-            val after = messages.lastOrNull()?.get("id").string()
-            call({ error = it }) { api.request("GET", "trips/$tripId/chat", query = if (after.isBlank()) emptyList() else listOf("after" to after)).array().map { it.obj() } }
-                ?.let { fresh -> if (fresh.isNotEmpty()) messages = (messages + fresh).distinctBy { it["id"].string() } }
+            refresh()
             delay(3000)
         }
     }
@@ -510,8 +529,9 @@ fun parseTripDate(text: String, today: LocalDate = LocalDate.now()): String? {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(draft, { draft = it.take(1000) }, Modifier.weight(1f), placeholder = { Text("说点什么…") }, maxLines = 3, shape = RoundedCornerShape(20.dp))
                 FilledIconButton({ busy = true; val text = draft.trim(); scope.launch {
-                    call({ error = it }) { api.request("POST", "trips/$tripId/chat", jsonBody("content" to text)).obj() }?.let { sent ->
-                        draft = ""; if (sent["id"].string().isNotEmpty()) messages = (messages + sent).distinctBy { it["id"].string() }
+                    call({ error = it }) { api.request("POST", "trips/$tripId/chat", jsonBody("content" to text)).obj() }?.let {
+                        // 不在本地追加：自己这条会变成增量游标，同伴比它早、还没拉到的消息就永远漏掉了
+                        draft = ""; refresh()
                     }
                     busy = false
                 } }, enabled = !busy && draft.isNotBlank()) { Icon(Icons.AutoMirrored.Outlined.Send, "发送") }

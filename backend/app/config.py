@@ -366,11 +366,11 @@ class Settings(BaseSettings):
     # 150 字内初步规划思路（meta.preliminary），完整攻略随后照常产出。纯增强可关。
     guide_quick_take: bool = True
 
-    # 站点路由（Phase 3）：酒店→携程 / 路线→小红书，登录墙交给用户手动登录
+    # 站点路由（Phase 3）：路线→小红书（xhs_enabled 时），登录墙交给用户手动登录
     site_routing_enabled: bool = True
-    # 多城行程酒店：最多为前 N 个城市抓携程实价（每城一次导航+抽取，太多拖慢整轮），其余靠搜索
-    ctrip_hotel_max_cities: int = 2
-    # 多城行程逐城取高德数据（天气+景点）的城市上限。高德是秒级 HTTP，比携程便宜得多，
+    # 多城行程酒店：最多为前 N 个城市查酒店（高德列表 + 联网搜索，都是 HTTP）
+    hotel_max_cities: int = 3
+    # 多城行程逐城取高德数据（天气+景点）的城市上限。高德是秒级 HTTP，
     # 但也没必要为 6 城全查——攻略主要用前几城的天气与坐标就近排程。
     amap_max_cities: int = 3
     # Phase 59 小红书 MCP（xpzouying/xiaohongshu-mcp，服务器 docker :18060）：
@@ -416,7 +416,6 @@ class Settings(BaseSettings):
     # 独立连接页的等待上限。比 handoff_wait_s(180) 短一半是有意的：轮次里的等待
     # 砍短了整轮就废，独立流程失败只需用户点一下重试，所以可以更省池子。
     connect_wait_s: int = 90
-    price_login_wait_s: int = 90  # 拿实价的主动登录引导：等待时长（不登录也继续，只是无价）
     # 需登录来源的确认卡片：等用户点击的时长，超时按跳过。2026-10-14 60 → 12：线上用户
     # 几乎不点，每张卡都白等满 60s（一轮最多两张），是采集段最大的空等。
     confirm_wait_s: int = 12

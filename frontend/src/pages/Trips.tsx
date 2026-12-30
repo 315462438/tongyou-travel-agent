@@ -2,7 +2,7 @@ import { resolvePollNotification, type TripNotificationTarget } from '../tripNot
 import { navigateWithMotion } from '../journeyMotion'
 import { ArrowLeft, ArrowUpDown, BedDouble, CalendarDays, ChevronDown, Download, Ellipsis, History, Info, LayoutGrid, Luggage, Minus, Navigation, Pencil, Plus, Sparkles, TriangleAlert, Utensils, Vote, Wallet } from 'lucide-react'
 /** 协同行程规划板（Phase 35-63）：三栏 = Timeline | 每日地图 | AI Copilot。
- * 协同 = 2.5s 轮询（顺带上报 presence）+ 行程群聊；AI 一律提案制（Preview→采纳/拒绝/恢复）。 */
+ * 协同 = 2.5s 轮询（顺带上报 presence；页面切到后台时暂停）+ 行程群聊；AI 一律提案制（Preview→采纳/拒绝/恢复）。 */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
@@ -26,6 +26,7 @@ import { guardedEdit, patchTripStop, reverseEdit } from '../tripQuickEdit'
 import PlaceDetails from './PlaceDetails'
 import { useToast } from '../components/toast-context'
 import { API, authFetch, cached, viewCache } from '../api'
+import { pollWhileVisible } from '../visiblePoll'
 import { formatTripTimeRange, mergeTripPresence, pickNavUrl, prepareMarkdown, sameChatMessages } from '../interaction'
 import { composeShareGuide } from '../lib/guideComposer'
 import { renderShareGuideHtml } from '../lib/htmlRenderer'
@@ -1566,10 +1567,12 @@ function TripChat({
       }
       if (!response.ok) return
       const incoming: TripChatMessage[] = await response.json()
+      // 并到最新列表而不是请求前的快照：定时轮询和发送后的拉取可能同时在途
+      const latest = messagesRef.current
       const next = incremental && after && response.url.includes('after=')
         ? [
-            ...previous,
-            ...incoming.filter((message) => !previous.some((item) => item.id === message.id)),
+            ...latest,
+            ...incoming.filter((message) => !latest.some((item) => item.id === message.id)),
           ].slice(-100)
         : incoming
       if (hydratedRef.current && !openRef.current) {
@@ -1595,10 +1598,7 @@ function TripChat({
     loadChat()
   }, [tripId, loadChat])
 
-  useEffect(() => {
-    const timer = window.setInterval(loadChat, open ? 2500 : 8000)
-    return () => window.clearInterval(timer)
-  }, [loadChat, open])
+  useEffect(() => pollWhileVisible(loadChat, open ? 2500 : 8000), [loadChat, open])
 
   useEffect(() => {
     if (!open || !nearBottomRef.current) return
@@ -1640,12 +1640,10 @@ function TripChat({
         const body = await response.json().catch(() => null)
         throw new Error(body?.detail || '消息发送失败')
       }
-      const message: TripChatMessage = await response.json()
-      const next = [...messagesRef.current.filter((item) => item.id !== message.id), message]
-      messagesRef.current = next
-      setMessages(next)
       setInput('')
       nearBottomRef.current = true
+      // 不在本地追加：自己这条会变成增量游标，同伴比它早、还没拉到的消息就永远漏掉了
+      await loadChat()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '消息发送失败，请稍后重试')
     } finally {
@@ -1979,8 +1977,8 @@ function TripBoard({
       setPollsWaiting(rows.filter((p) => !p.closed && p.my_vote === null).length)
     }).catch(() => {})
     check()
-    const timer = window.setInterval(check, 20000)
-    return () => { alive = false; window.clearInterval(timer) }
+    const stop = pollWhileVisible(check, 20000)
+    return () => { alive = false; stop() }
   }, [tripId])
   const [flashId, setFlashId] = useState<string | null>(null)
   const [editing, setEditing] = useState<TripStop | null>(null)
@@ -2052,8 +2050,10 @@ function TripBoard({
   const askConfirm = (action: TripConfirmAction) => setConfirmAction(action)
 
 
-  const load = useCallback(async () => {
-    const res = await authFetch(`${API}/trips/${tripId}?editing_day=${dayRef.current}`)
+  // polling：定时轮询才带 since（没变就只回在线状态）；操作后的主动刷新一律取全量。
+  const load = useCallback(async (polling = false) => {
+    const since = polling && updatedRef.current ? `&since=${encodeURIComponent(updatedRef.current)}` : ''
+    const res = await authFetch(`${API}/trips/${tripId}?editing_day=${dayRef.current}${since}`)
     if (!res.ok) {
       // 404 = 行程不存在（可能已被删除），跳转回首页
       if (res.status === 404) {
@@ -2062,7 +2062,9 @@ function TripBoard({
       }
       return
     }
-    const data: TripDetail = await res.json()
+    const data: TripDetail & { unchanged?: boolean } = await res.json()
+    // 等响应期间别处要求过强制刷新（updatedRef 已清空）：这份「没变」没有行程内容，丢掉等下一次。
+    if (data.unchanged && data.updated_at !== updatedRef.current) return
     const wasCopilot = aiStatusRef.current === 'copilot'
     aiStatusRef.current = data.ai_status
     if (data.updated_at !== updatedRef.current) {
@@ -2079,7 +2081,7 @@ function TripBoard({
       authFetch(`${API}/trips/${tripId}/comments`).then(async (r) => r.ok && setComments(await r.json())).catch(() => {})
       authFetch(`${API}/trips/${tripId}/expenses`).then(async (r) => r.ok && setExpenses(await r.json())).catch(() => {})
     } else {
-      setTrip((cur) => (cur ? mergeTripPresence(cur, data) : data))
+      setTrip((cur) => (cur ? mergeTripPresence(cur, data) : data.unchanged ? cur : data))
       if (data.ai_status === null && wasCopilot) {
         authFetch(`${API}/trips/${tripId}/suggestions`).then(async (r) => r.ok && setSuggestions(await r.json())).catch(() => {})
       }
@@ -2087,9 +2089,8 @@ function TripBoard({
   }, [tripId])
 
   useEffect(() => {
-    load()
-    const timer = window.setInterval(load, 2500)
-    return () => window.clearInterval(timer)
+    void load()
+    return pollWhileVisible(() => { void load(true) }, 2500)
   }, [load])
 
   useEffect(() => {
@@ -3546,7 +3547,7 @@ function TripBoard({
                 addedNames={addedHotelNames}
                 onCityChange={setHotelCity}
                 onAdd={(name, loc) => call('/stops', 'POST', { day: selectedDay, name, note: '🏨 住宿', location: loc })}
-                onCtripPrice={onAskInChat ? (c) => onAskInChat(`查一下${c}的酒店，要携程实时价格和房态，帮我推荐几家性价比高的`) : undefined}
+                onCompare={onAskInChat ? (c) => onAskInChat(`查一下${c}的酒店，比较位置、评分和参考价格，帮我推荐几家性价比高的`) : undefined}
               />
             </>
           )}
@@ -3763,14 +3764,14 @@ interface Hotel {
 }
 
 function HotelPanel({
-  tripId, city, addedNames, onCityChange, onAdd, onCtripPrice,
+  tripId, city, addedNames, onCityChange, onAdd, onCompare,
 }: {
   tripId: string
   city: string  // Phase 48：受控——父组件按天订房时切城市
   addedNames: Set<string>  // 当前选中天已加入的住宿名（父组件从真实 stops 派生，增删自愈）
   onCityChange: (city: string) => void
   onAdd: (name: string, location: string) => void
-  onCtripPrice?: (city: string) => void
+  onCompare?: (city: string) => void
 }) {
   const [hotels, setHotels] = useState<Hotel[] | null>(null)
   const [notice, setNotice] = useState('')
@@ -3853,10 +3854,10 @@ function HotelPanel({
           <div className="trip-hotel-tip">高德 POI 无实时价格/房态</div>
         </>
       )}
-      {onCtripPrice && (
-        <button className="trip-ctrip-btn" onClick={() => onCtripPrice(city)}>
-          <span className="trip-ctrip-title">💰 去对话核实携程实价</span>
-          <span className="trip-ctrip-sub">另开对话，不回板</span>
+      {onCompare && (
+        <button className="trip-compare-btn" onClick={() => onCompare(city)}>
+          <span className="trip-compare-title">💬 让 AI 帮我比较酒店</span>
+          <span className="trip-compare-sub">另开对话，不回板</span>
         </button>
       )}
     </div>

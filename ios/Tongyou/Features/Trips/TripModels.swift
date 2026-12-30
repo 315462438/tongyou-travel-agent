@@ -11,6 +11,13 @@ struct TripSummary: Decodable, Identifiable, Hashable {
     var startDate: String?
 }
 
+/// Reply to a poll that sent `since`: nothing but presence when the trip has not changed.
+struct TripPulse: Decodable {
+    var unchanged: Bool?
+    var aiStatus: String?
+    var members: [TripDetail.Member]?
+}
+
 struct TripDetail: Decodable {
     var id: String
     var title: String
@@ -20,6 +27,7 @@ struct TripDetail: Decodable {
     var startDate: String?
     var aiStatus: String?
     var aiReview: String?
+    var updatedAt: String?
     var dayTitles: [String: String]?
     var members: [Member]?
     var stops: [Stop]

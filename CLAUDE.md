@@ -188,7 +188,7 @@ BackgroundTasks → `app/agent/orchestrator.py`：
 **Phase 3 — GPT 风格界面 + 站点路由**：前端为 ChatGPT 式布局（侧边栏会话列表 /
 居中空态 / 右侧用户气泡 + 全宽助手正文 / 「已深度思考」折叠 / 胶囊 composer）。
 `app/agent/site_router.py`：意图判定（LLM `Preference.intent` + 关键词兜底）→
-hotel 意图打开携程；route 意图的小红书路由**默认关闭**（`XHS_ENABLED=false`，
+hotel 意图原来打开携程（**Phase 120 起改走高德 + 联网搜索，不开浏览器**）；route 意图的小红书路由**默认关闭**（`XHS_ENABLED=false`，
 小红书风控封锁云 IP，路线规划走必应搜索）；命中登录墙时写带 `meta.handoff` 的
 progress 消息（前端渲染登录卡片），轮询 `BrowserTool.check_page()`（只 snapshot
 不导航，避免打断用户登录输入）等用户登录，超时/失败回退必应搜索。
@@ -236,7 +236,7 @@ html2canvas 截全图；图加载失败回退 emoji；空的推荐分区自动�
 坑：高德静态图 marker 上限≈10（故逐天出图，非全程一张）、POI 搜索 QPS 限流需
 退避重试+Semaphore 限并发——见 `docs/pitfalls/高德静态图marker上限与QPS限流.md`。
 
-**Phase 12 — 攻略配图**：景点图（高德 POI photos）+ 酒店图（携程卡片 img）
+**Phase 12 — 攻略配图**：景点图与酒店图（高德 POI photos；酒店图 Phase 120 前来自携程卡片）
 经 `GET /api/img?u=`（`app/api/img_api.py`，白名单 autonavi/amap/c-ctrip/tripcdn
 防 SSRF）同源代理。来源 dict 带 `images:[{name,url}]`，orchestrator 聚合成
 prompt 图名单，模型用 `[[img:名称]]` 占位符插图；`_embed_images` 替换占位符，
@@ -266,7 +266,7 @@ system 要求思考两三行要点，此前思考链 1.5 万字吃满 16000 toke
 「高德实时数据」来源（天气预报 + 景点 POI 评分/坐标，秒级）；
 攻略生成参考天气与坐标就近原则。key 复用铺探项目 Putan-Lite-web。
 
-**Phase 8 — 携程城市动态解析**：城市 ID 三级解析（静态表 → `travel_ctrip_city`
+**Phase 8 — 携程城市动态解析**（Phase 120 已删除，以下仅 MCP 自愈仍有效）：城市 ID 三级解析（静态表 → `travel_ctrip_city`
 DB 缓存 → 页面内直调携程建议接口 `soa2/34951/getHotelKeywords` 取 keywordId）。
 UI 自动化不可行（携程校验 isTrusted），接口直调是唯一稳妥路径。
 MCP 三层自愈：45s 超时 → 重连重试 → 远程模式杀 Chrome 由 systemd 重启再试；
@@ -472,6 +472,18 @@ iOS 配图 `scaledToFill` 会撑宽整列，必须 `Color.clear` 定框 + overla
 账本最近常用 > CNY）、日期换算、分类兜底、金额校验全在服务端**。「¥/元」落在外币上时 `currency_guessed` 提醒用户看一眼。
 做成后端内部函数而非 MCP（同进程、权限一行 `_book` 校验），将来主对话「记一笔」或外部 MCP 复用同一对函数。
 计划 `docs/task_plans/记账页AI一句话记账-2026-10-22.md`，用例 `docs/test_cases/记账页AI一句话记账-验收用例.md`。
+
+**Phase 120 — 酒店改走接口 + 轮询减负**（2026-12-30）：① **带酒店需求的一轮永远不开浏览器**（含自检补搜）：
+高德酒店列表（`amap.build_hotel_source`，`site="amap_hotel"`，评分/档次/商圈/图/参考最低价）与联网搜索的酒店查询并行，
+本机实测采集 1–3s。携程抓卡片/扫码补价/城市 ID 解析全部删除，**拿不到实时房价和房态**，文案不许承诺。网页来源带 `hotel: True`，
+`_is_hotel_source` 靠它判断能否复用。携程连接项 `retired=True`：没连过的看不到、连过的仍可断开；
+`connect_session.py` 的扫码代码保留但已无入口。浏览器只剩「非酒店轮且联网搜索整体不可用」时兜底。
+② **浏览器池启动失败必须先结束进程再放出名额**（坑见 `docs/pitfalls/Chrome启动超时没杀进程会一直起不来.md`），就绪超时 22→40s。
+③ `/messages` 返回时去掉来源 `summary`（库里保留，复用来源要读）。④ `GET /api/trips/{id}?since=<updated_at>` 没变只回
+`{unchanged, updated_at, ai_status, members}`；**只有定时轮询带 since**，操作后的刷新取全量；投票不改 `updated_at`，要单独拉。
+⑤ 网页切后台暂停行程/群聊/投票/对话轮询（`visiblePoll.ts`），**通知未读除外**（标签页标题提醒靠它）。
+⑥ 增量群聊发送后不许本地追加（自己这条会变成游标，漏掉同伴更早的消息），三端都改为再拉一次。
+计划 `docs/task_plans/酒店改走接口与轮询减负-2026-12-30.md`，用例 `docs/test_cases/酒店改走接口与轮询减负-验收用例.md`。
 
 **Phase 119 — 定位回答「附近」+ 出行当天首页 + 同行人投票**（2026-11-10）：① **定位**：客户端只在消息含
 「附近/周边/离我…」时取一次定位随消息发 `location`（WGS-84）；后端 `_TURN_LOCATION[cid]` **只活一轮、不进库不进记忆**，

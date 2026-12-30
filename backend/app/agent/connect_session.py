@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 STATES = ("starting", "waiting", "connected", "failed", "timeout", "cancelled")
 
 # 独立连接用的默认落地城市。只是为了触发登录墙判定，跟用户真实目的地无关。
-_DEFAULT_CITY_ID = 2  # 上海（CTRIP_CITY_IDS）
+_DEFAULT_CITY_ID = 2  # 携程城市 ID：上海
 
 
 def screenshot_path(token: str) -> str:

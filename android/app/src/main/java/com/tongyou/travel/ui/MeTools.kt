@@ -228,7 +228,7 @@ private suspend fun <T> run(error: (String?) -> Unit, block: suspend () -> T): T
         if (session != null) reload++
     }
     SubPage("连接", back) {
-        item { Muted("连接后，AI 可以用你的账号读取这些网站上属于你的内容。断开会清掉登录状态。") }
+        item { Muted("规划行程时会用到这些外部来源。「内置」的由平台提供，不用配置；连过的可以断开，断开会清掉登录状态。") }
         message?.let { item { Muted(it) } }
         if (rows == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         items(rows.orEmpty(), key = { it["key"].string() }) { c ->

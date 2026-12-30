@@ -322,7 +322,8 @@ async def route_time(client: httpx.AsyncClient, origin: str, dest: str, mode: st
 
 async def search_hotels(city: str, limit: int = 12) -> list[dict]:
     """目的地城市 → 高德酒店 POI（Phase 46 协同板酒店推荐）。快、无浏览器、无登录墙。
-    返回 [{name, rating, address, location}]（无实时价格/房态，那需携程）。失败/未配置返回 []。"""
+    返回 [{name, rating, address, location, level, area, price, photo}]。price 是高德给的参考最低价，
+    多数酒店没有；没有实时房态。失败/未配置返回 []。"""
     dest = (city or "").strip()
     if not dest or not enabled():
         return []
@@ -348,10 +349,39 @@ async def search_hotels(city: str, limit: int = 12) -> list[dict]:
             "rating": str(rating) if rating and rating != [] else "",
             "address": str(addr)[:60] if addr and not isinstance(addr, list) else "",
             "location": loc,
+            "level": _text(p.get("type")).split(";")[-1],
+            "area": " ".join(x for x in (_text(p.get("adname")), _text(p.get("business_area"))) if x),
+            "price": _text(biz.get("lowest_price")).removesuffix(".00"),
+            "photo": _first_photo(p.get("photos")),
         })
         if len(out) >= limit:
             break
     return out
+
+
+def _text(value) -> str:
+    """高德的空字段是 `[]` 而不是空串，统一成字符串。"""
+    return value.strip() if isinstance(value, str) else ""
+
+
+async def build_hotel_source(city: str) -> dict | None:
+    """城市 → 高德酒店来源（2026-12-30 起替代浏览器抓携程）。少于 3 家视为没数据，返回 None。"""
+    hotels = await search_hotels(city)
+    if len(hotels) < 3:
+        return None
+    lines = [f"高德酒店列表（{city}，按热度；价格为参考最低价，不是实时房价）："]
+    for i, h in enumerate(hotels, 1):
+        parts = [h["name"], h["level"], f"评分{h['rating']}" if h["rating"] else "",
+                 f"商圈：{h['area']}" if h["area"] else "", h["address"][:30],
+                 f"参考价¥{h['price']}起" if h["price"] else ""]
+        lines.append(f"{i}. " + "｜".join(x for x in parts if x))
+    return {
+        "title": f"高德地图：{city}酒店列表",
+        "url": "https://lbs.amap.com/",
+        "summary": "\n".join(lines),
+        "site": "amap_hotel",
+        "images": [{"name": h["name"], "url": h["photo"]} for h in hotels if h["photo"]][:6],
+    }
 
 
 async def locate_device(location: str) -> dict | None:

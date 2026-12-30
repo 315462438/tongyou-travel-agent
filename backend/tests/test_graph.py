@@ -93,7 +93,7 @@ def wired(monkeypatch):
         return "攻略正文", "思考", msg_id or "mid", {"used": []}
     monkeypatch.setattr(nodes.orch, "generate_guide_streaming", fake_gen)
 
-    async def fake_research(cid, p, queries, user_id=""):
+    async def fake_research(cid, p, queries, user_id="", allow_browser=True):
         rec.research_calls += 1
         return [{"title": "extra", "url": "u2", "summary": "s2"}]
     monkeypatch.setattr(nodes.orch, "research_more", fake_research)

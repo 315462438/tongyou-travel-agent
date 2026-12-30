@@ -64,6 +64,8 @@ def start_connect(key: str, user: TravelUser = Depends(get_current_user)):
     conn = get_connector(key)
     if conn is None:
         raise HTTPException(404, "connector not found")
+    if conn.retired:
+        raise HTTPException(400, f"{conn.name}连接已停用，酒店资料改由高德和联网搜索提供")
     if not conn.connectable:
         raise HTTPException(400, f"{conn.name} 是平台内置连接器，无需连接")
     return connect_session.start(user.id, key).view()

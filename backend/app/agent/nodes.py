@@ -178,7 +178,8 @@ async def research_node(state: AgentState) -> dict:
     """针对自检缺口补搜，并入来源。计一轮循环。"""
     rounds = state.get("rounds", 0) + 1
     queries = state.get("critique", {}).get("search_queries") or []
-    extra = await orch.research_more(state["cid"], state["pref"], queries, state.get("user_id", ""))
+    extra = await orch.research_more(state["cid"], state["pref"], queries, state.get("user_id", ""),
+                                     allow_browser=not state.get("hotel_needed"))
     if not extra:
         # 补搜无果 → 退化为按问题重写
         return {"rounds": rounds, "feedback": "\n".join(state.get("critique", {}).get("issues") or [])}

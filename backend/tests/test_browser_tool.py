@@ -96,18 +96,6 @@ class TestQueryMatches:
         assert BrowserTool._query_matches("whatever", "x") is True  # 无 ≥2 长度词元，放行
 
 
-class TestCtripCityResolve:
-    """携程城市 ID 动态解析（Phase 8）：建议接口 JS 构造"""
-
-    def test_city_injected_safely(self):
-        js = BrowserTool._city_suggest_js('开封')
-        assert '"开封"' in js and 'getHotelKeywords' in js
-
-    def test_city_with_quotes_escaped(self):
-        js = BrowserTool._city_suggest_js('a"b')
-        assert '\\"' in js  # json.dumps 转义，不会截断 JS 字符串
-
-
 class TestCaptchaMarkers:
     """滑块验证码文案特征快判（不依赖 URL / LLM）"""
 

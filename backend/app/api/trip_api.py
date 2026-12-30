@@ -150,16 +150,24 @@ def _trip_city_for_day(trip: TravelTrip, day: int) -> str:
     return previous or following or trip.destination
 
 
+def _trip_members(db: Session, trip: TravelTrip) -> list[dict]:
+    rows = db.execute(
+        select(TravelTripMember, TravelUser)
+        .join(TravelUser, TravelUser.id == TravelTripMember.user_id)
+        .where(TravelTripMember.trip_id == trip.id, TravelTripMember.status == "accepted")
+    ).all()
+    return [{
+        "username": u.username, "role": m.role,
+        "online": bool(m.last_seen and (_now_ts() - m.last_seen.replace(tzinfo=None)).total_seconds() < 8),
+        "editing_day": m.editing_day,
+    } for m, u in rows]
+
+
 def _trip_detail(db: Session, trip: TravelTrip) -> dict:
     stops = db.execute(
         select(TravelTripStop).where(TravelTripStop.trip_id == trip.id)
         .order_by(TravelTripStop.day, TravelTripStop.order_no)
     ).scalars().all()
-    members = db.execute(
-        select(TravelTripMember, TravelUser)
-        .join(TravelUser, TravelUser.id == TravelTripMember.user_id)
-        .where(TravelTripMember.trip_id == trip.id, TravelTripMember.status == "accepted")
-    ).all()
     import json as _json
 
     breakdown: dict = {}
@@ -190,11 +198,7 @@ def _trip_detail(db: Session, trip: TravelTrip) -> dict:
         "source_conversation_id": trip.source_conversation_id or "",
         "ai_status": trip.ai_status, "ai_review": trip.ai_review or "",
         "updated_at": trip.updated_at.isoformat() if trip.updated_at else "",
-        "members": [{
-            "username": u.username, "role": m.role,
-            "online": bool(m.last_seen and (_now_ts() - m.last_seen.replace(tzinfo=None)).total_seconds() < 8),
-            "editing_day": m.editing_day,
-        } for m, u in members],
+        "members": _trip_members(db, trip),
         "stops": [_stop_dict(s) for s in stops],
     }
 
@@ -293,8 +297,12 @@ def today_trip(date: str = "", db: Session = Depends(get_db),
 
 
 @router.get("/{trip_id}")
-def get_trip(trip_id: str, editing_day: int | None = None,
+def get_trip(trip_id: str, editing_day: int | None = None, since: str = "",
              db: Session = Depends(get_db), user: TravelUser = Depends(get_current_user)):
+    """行程详情。`since` 传上次拿到的 updated_at：没变就只回在线状态，不再传整份行程。
+
+    只比较是否相等，不比大小——两个事务先后提交时，后落库的 updated_at 可能反而更早。
+    """
     trip = _member(db, trip_id, user)
     # Phase 38 presence：轮询顺带上报「我在线、正在看第几天」（不 touch trip.updated_at）
     from app.db.models import _now
@@ -304,6 +312,11 @@ def get_trip(trip_id: str, editing_day: int | None = None,
         me.last_seen = _now()
         me.editing_day = editing_day
         db.commit()
+    updated_at = trip.updated_at.isoformat() if trip.updated_at else ""
+    # 有的客户端不转义 `+`，时区 `+00:00` 到这里会变成空格
+    if since and since.replace(" ", "+") == updated_at:
+        return {"id": trip.id, "unchanged": True, "updated_at": updated_at,
+                "ai_status": trip.ai_status, "members": _trip_members(db, trip)}
     return _trip_detail(db, trip)
 
 
@@ -2677,7 +2690,7 @@ def short_link(code: str, db: Session = Depends(get_db)):
 async def trip_hotels(trip_id: str, city: str = "",
                       db: Session = Depends(get_db), user: TravelUser = Depends(get_current_user)):
     """高德酒店推荐（秒级、无登录墙）。默认查 trip.destination，可传 city 覆盖（多城行程按城查）。
-    实时价格/房态请走「携程实价」（对话流水线），此处不含。"""
+    不含实时价格/房态。"""
     trip = _member(db, trip_id, user)
     target = (city or trip.destination or "").strip()
     if not target:

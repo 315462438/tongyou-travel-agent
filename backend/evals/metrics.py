@@ -16,7 +16,7 @@ class Metrics:
     sources_n: int = 0
     xhs_n: int = 0
     has_amap: bool = False
-    has_ctrip: bool = False
+    has_hotels: bool = False      # 有酒店资料（高德酒店列表或酒店搜索结果）
     images_n: int = 0
     reused: bool = False          # 本轮是否命中跨会话来源复用
     memories_used: int = 0
@@ -33,7 +33,7 @@ def collect(guide: str, meta: dict, elapsed_s: float, progress_texts: list[str])
         sources_n=len(sources),
         xhs_n=sum(1 for s in sources if s.get("site") == "xhs"),
         has_amap=any(s.get("site") == "amap" or "高德" in (s.get("title") or "") for s in sources),
-        has_ctrip=any(s.get("site") == "ctrip" or "携程" in (s.get("title") or "") for s in sources),
+        has_hotels=any(s.get("site") == "amap_hotel" or s.get("hotel") for s in sources),
         images_n=sum(len(s.get("images") or []) for s in sources),
         reused=any("复用了" in t for t in progress_texts),
         memories_used=len(meta.get("memories_used") or []),

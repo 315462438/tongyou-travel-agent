@@ -46,6 +46,6 @@ test('every large backdrop blur scales with --glass-k; Android halves it but red
   assert.match(css, /html\.ua-android \{ --glass-k: \.45; --x-glass-blur: 11px; \}/)
   assert.match(css, /prefers-reduced-transparency: reduce\) \{\n[^\n]*\n\s*html\.ua-android \{ --x-glass-blur: 0px; \}/)
   const trips = readFileSync(new URL('pages/Trips.tsx', dir), 'utf8')
-  assert.match(trips, /setTrip\(\(cur\) => \(cur \? mergeTripPresence\(cur, data\) : data\)\)/)
+  assert.match(trips, /setTrip\(\(cur\) => \(cur \? mergeTripPresence\(cur, data\) : data\.unchanged \? cur : data\)\)/)
   assert.match(trips, /if \(sameChatMessages\(previous, next\)\) return/)
 })

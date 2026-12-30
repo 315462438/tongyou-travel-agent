@@ -149,6 +149,49 @@ def test_launch_failure_rolls_back():
     assert pool.acquire("u2").startswith("http://127.0.0.1:")
 
 
+def test_not_ready_launch_kills_its_process_before_freeing_slot():
+    """没就绪的 Chrome 必须结束掉：留着会占住端口和 profile 目录锁，这个用户以后每次都起不来。"""
+    procs = []
+
+    class Proc(FakeProc):
+        def wait(self, timeout=None):
+            assert "u1" in pool._insts  # 还没退干净之前不能放出名额
+            return 0
+
+    def launch(port, profile_dir):
+        procs.append(Proc())
+        return procs[-1]
+
+    pool = BrowserPool(max_size=1, port_start=9400, profile_base="/tmp/prof",
+                       launch=launch, ready=lambda p: False)
+    with pytest.raises(RuntimeError, match="未就绪"):
+        pool.acquire("u1")
+    assert procs[0].poll() is not None and pool._insts == {}
+
+
+def test_stop_process_escalates_to_kill():
+    import subprocess
+
+    from app.tools.browser_pool import _stop_process
+
+    class Stubborn(FakeProc):
+        killed = False
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            raise subprocess.TimeoutExpired("chrome", timeout)
+
+        def kill(self):
+            self.killed = True
+
+    p = Stubborn()
+    _stop_process(p)
+    assert p.killed
+    _stop_process(None)  # launch 本身就失败时没有进程
+
+
 def test_acquire_cancel_check_aborts_queueing():
     """2026-08-13：排队等待期间 cancel_check 抛异常 → acquire 立即中止（停止按钮生效）。
 

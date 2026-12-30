@@ -189,7 +189,7 @@ def main() -> int:
 
 def render_report(tag: str, results: list[dict]) -> str:
     lines = [f"# 评估报告 · {tag}", "",
-             "| query | 三层验证 | 耗时 | 字数 | 来源 | 小红书 | 高德 | 携程 | 复用 |",
+             "| query | 三层验证 | 耗时 | 字数 | 来源 | 小红书 | 高德 | 酒店 | 复用 |",
              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in results:
         m = r.get("metrics") or {}
@@ -200,7 +200,7 @@ def render_report(tag: str, results: list[dict]) -> str:
             f"| {r['id']} | {'✅' if passed(r) else '❌ ' + bad} "
             f"| {m.get('elapsed_s', '-')}s | {m.get('chars', '-')} | {m.get('sources_n', '-')} "
             f"| {m.get('xhs_n', '-')} | {'✓' if m.get('has_amap') else '·'} "
-            f"| {'✓' if m.get('has_ctrip') else '·'} | {'♻️' if m.get('reused') else '·'} |"
+            f"| {'✓' if m.get('has_hotels') else '·'} | {'♻️' if m.get('reused') else '·'} |"
         )
     lines += ["", "## 三层验证明细", ""]
     for r in results:

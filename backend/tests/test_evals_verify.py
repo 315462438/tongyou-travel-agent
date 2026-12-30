@@ -144,8 +144,8 @@ def test_tool_sequence_from_trajectory_maps_span_names():
     from evals.verify import tool_sequence_from_trajectory
 
     seq = tool_sequence_from_trajectory(
-        _traj("amap_city_brief", "xhs_search", "xhs_detail", "xhs_detail", "site_ctrip"))
-    assert seq == ["amap_city_brief", "xhs_search", "xhs_detail", "ctrip_hotels"]
+        _traj("amap_city_brief", "xhs_search", "xhs_detail", "xhs_detail", "amap_hotels"))
+    assert seq == ["amap_city_brief", "xhs_search", "xhs_detail", "amap_hotels"]
 
 
 def test_trajectory_ignores_model_and_turn_root():

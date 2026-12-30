@@ -7,7 +7,8 @@ Phase 19 每用户浏览器池，后端要按需拉起多个独立 Chrome（每�
 - snap chromium 用不同 `--user-data-dir` + `--remote-debugging-port` **可以并存多实例**（实测
   9301/9302 同时跑）。
 - 但**首次冷启动**（snap 解压/挂载 namespace）可能 10s+，`/json/version` 迟迟不 200。
-  第一次探针只等 4s 判失败，其实是没等够。→ `browser_pool._cdp_ready` 就绪超时设 **22s**。
+  第一次探针只等 4s 判失败，其实是没等够。→ `browser_pool._cdp_ready` 就绪超时设 22s，
+  2026-12-30 又放宽到 **40s**（线上冷启动实测 20s+，见 `Chrome启动超时没杀进程会一直起不来.md`）。
 - 判就绪：轮询 `http://127.0.0.1:{port}/json/version`（本机直连，`ProxyHandler({})` 绕开
   HTTP_PROXY，否则 127.0.0.1 被送进代理 502）。
 

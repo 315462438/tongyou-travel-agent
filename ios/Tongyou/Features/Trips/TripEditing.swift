@@ -401,20 +401,38 @@ struct TripChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             while !Task.isCancelled {
-                if let list = try? await API.shared.get("trips/\(tripID)/chat", as: [Message].self), list != messages {
-                    messages = list
-                    _ = try? await API.shared.request("POST", "trips/\(tripID)/chat/read")
-                }
+                await refresh()
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
+    }
+
+    /// Fetches only what came after the last message. A 400 means that message was deleted elsewhere, so read the whole window again.
+    private func refresh() async {
+        let path = "trips/\(tripID)/chat"
+        var fresh: [Message]?
+        if let last = messages.last {
+            do { fresh = try await API.shared.get(path, query: ["after": last.id], as: [Message].self) }
+            catch APIError.server(400, _) { messages = [] }
+            catch { return }
+        }
+        if fresh == nil { fresh = try? await API.shared.get(path, as: [Message].self) }
+        // The timer and send() can both be in flight with the same cursor.
+        let new = (fresh ?? []).filter { message in !messages.contains { $0.id == message.id } }
+        guard !new.isEmpty else { return }
+        messages += new
+        _ = try? await API.shared.request("POST", "trips/\(tripID)/chat/read")
     }
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         draft = ""
         Task {
-            do { messages.append(try await API.shared.post("trips/\(tripID)/chat", body: ["content": text], as: Message.self)) }
+            do {
+                _ = try await API.shared.request("POST", "trips/\(tripID)/chat", body: ["content": text])
+                // Not appended locally: our message would become the cursor and hide anything a companion sent just before it.
+                await refresh()
+            }
             catch { self.error = error.localizedDescription; draft = text }
         }
     }

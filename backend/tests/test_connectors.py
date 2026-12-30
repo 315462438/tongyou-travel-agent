@@ -84,8 +84,20 @@ def test_list_shows_builtin_and_login_kinds(env):
     by = {c["key"]: c for c in data}
     assert by["amap"]["kind"] == "builtin" and by["amap"]["connected"] is True
     assert by["xhs"]["kind"] == "builtin" and by["xhs"]["connected"] is True
-    # 携程没登录过 → 未连接
-    assert by["ctrip"]["kind"] == "login" and by["ctrip"]["connected"] is False
+    # 携程已停用：没登录过的人不该再看到它
+    assert "ctrip" not in by
+
+
+def test_retired_connector_can_only_be_disconnected(env):
+    """连过携程的人要能看到它并断开；谁都不能再发起连接（那会拉起浏览器）。"""
+    _login(env["maker"], "ua")
+    by = {c["key"]: c for c in env["client"].get("/api/connectors").json()["connectors"]}
+    assert by["ctrip"]["connected"] is True
+    assert by["ctrip"]["connectable"] is True  # App 靠它显示「断开」按钮
+    r = env["client"].post("/api/connectors/ctrip/connect")
+    assert r.status_code == 400 and "停用" in r.json()["detail"]
+    assert env["client"].delete("/api/connectors/ctrip").status_code == 200
+    assert "ctrip" not in {c["key"] for c in env["client"].get("/api/connectors").json()["connectors"]}
 
 
 def test_capability_boundary_is_exposed(env):
@@ -95,8 +107,8 @@ def test_capability_boundary_is_exposed(env):
     写了不渲染等于没写，所以钉住。
     """
     by = {c["key"]: c for c in env["client"].get("/api/connectors").json()["connectors"]}
-    joined = "".join(by["ctrip"]["excludes"])
-    assert "订单" in joined and "支付" in joined
+    joined = "".join(by["xhs"]["excludes"])
+    assert "账号" in joined and "发布" in joined
     # 小红书要说清是平台公共账号，避免用户以为「绑自己的号」是没做完的功能
     assert "公共账号" in by["xhs"]["note"]
 
@@ -112,7 +124,7 @@ def test_other_users_state_is_not_visible(env):
     """按 user_id 隔离（同 Phase 15）：bob 登录过不影响 alice 看到的状态。"""
     _login(env["maker"], "ub")
     by = {c["key"]: c for c in env["client"].get("/api/connectors").json()["connectors"]}
-    assert by["ctrip"]["connected"] is False
+    assert "ctrip" not in by
 
 
 # ---------- 断开 ----------

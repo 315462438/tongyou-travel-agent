@@ -137,16 +137,6 @@ class TravelInflightTurn(Base):
     started_at: Mapped[datetime] = mapped_column(default=_now)
 
 
-class TravelCtripCity(Base):
-    """携程城市 ID 缓存（Phase 8：动态解析后落库，避免重复走页面交互）"""
-
-    __tablename__ = "travel_ctrip_city"
-
-    name: Mapped[str] = mapped_column(String(64), primary_key=True)
-    city_id: Mapped[int] = mapped_column(Integer)
-    created_at: Mapped[datetime] = mapped_column(default=_now)
-
-
 class TravelGeocode(Base):
     """地名→坐标缓存（Phase 55/62）。
 

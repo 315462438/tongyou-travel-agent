@@ -31,6 +31,19 @@ def _default_is_alive(proc) -> bool:
     return proc is not None and proc.poll() is None
 
 
+def _stop_process(proc, grace_s: float = 5.0) -> None:
+    """结束并等它真的退出；不肯退就强杀。"""
+    if proc is None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=grace_s)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    except Exception:  # noqa: BLE001 — 进程可能已经不在了
+        logger.warning("browser pool: stop process failed", exc_info=True)
+
+
 def _default_launch(port: int, profile_dir: str):
     os.makedirs(profile_dir, exist_ok=True)
     args = [
@@ -49,10 +62,10 @@ def _default_launch(port: int, profile_dir: str):
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def _cdp_ready(port: int, timeout_s: float = 22.0) -> bool:
+def _cdp_ready(port: int, timeout_s: float = 40.0) -> bool:
     """轮询 /json/version 直到 Chrome 调试端口就绪。本机直连（绕开 HTTP_PROXY）。
 
-    snap chromium 冷启动（首次解压/挂载）可能 10s+，超时给足。
+    snap chromium 冷启动线上实测 20s+（2026-11 几次失败都差在 22s 上限的边缘），超时给足。
     """
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.monotonic() + timeout_s
@@ -175,12 +188,16 @@ class BrowserPool:
                 self._insts[user_id] = inst
                 break  # 出锁去 spawn
 
-        # 锁外拉起（慢操作不占锁），失败则回滚
+        # 锁外拉起（慢操作不占锁），失败则回滚。
+        # ⚠️ 回滚必须连进程一起结束：没就绪的 Chrome 留着会占住端口和 profile 目录锁，
+        # 之后每次换端口再拉都因为目录被占而失败（线上 2026-10-28 ~ 11-25 就是这样一直起不来）。
+        proc = None
         try:
             proc = self._launch(inst.port, inst.profile_dir)
             if not self._ready(inst.port):
                 raise RuntimeError(f"chrome :{inst.port} 未就绪")
         except Exception:
+            _stop_process(proc)  # 先退干净再放出名额，同一用户的下一次拉起才不会撞上它
             with self._cond:
                 self._insts.pop(user_id, None)
                 self._cond.notify_all()

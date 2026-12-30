@@ -1,7 +1,7 @@
 """连接器清单（Phase 109）：把「这个系统连了哪些外部站点、各自能做什么」摊开给用户看。
 
-**为什么需要它**：用户现在完全不知道系统会去携程和小红书取数据，也不知道自己的
-携程登录态被记着。更糟的是能力边界不透明——问「我的携程订单」才发现做不到。
+**为什么需要它**：用户原来完全不知道系统会去哪些站点取数据，也不知道自己的
+登录态被记着。更糟的是能力边界不透明——问「我的携程订单」才发现做不到。
 
 清单是**代码常量不是用户数据**，所以不入库；状态复用 `travel_site_login`
 （Phase 9/15 已经是 `(user_id, site)` 按用户隔离的）。多一张表就多一处不同步。
@@ -52,9 +52,13 @@ class Connector:
     excludes: tuple[str, ...] = ()
     note: str = ""
     operations: tuple[Operation, ...] = ()
+    # 已停用：不能再连接，也不出现在没连过的用户面前；连过的人仍能看到并断开，
+    # 否则登录态会一直留在服务器的浏览器目录里而用户没有入口清掉。
+    retired: bool = False
 
     @property
     def connectable(self) -> bool:
+        # 停用的也算：App 靠这个标记决定要不要显示「断开」按钮；拦新连接在接口里做
         return self.kind == "login"
 
 
@@ -90,13 +94,11 @@ CONNECTORS: tuple[Connector, ...] = (
     ),
     Connector(
         key="ctrip", name="携程", kind="login",
-        summary="酒店价格与房态",
-        provides=("酒店价格区间", "房态与可订情况", "酒店实拍图"),
+        summary="已停用，酒店资料改由高德和联网搜索提供",
+        provides=(),
         excludes=("你的订单与行程", "支付与账户信息", "会员等级与权益"),
-        note="需要你扫码登录，因为价格和房态与账号相关。登录态保存在你的独立浏览器里。",
-        operations=(
-            Operation("extract_ctrip_hotels", "读取酒店列表与价格"),
-        ),
+        note="系统不再使用你的携程登录。断开后会清掉之前保存的登录状态。",
+        retired=True,
     ),
 )
 
@@ -123,6 +125,8 @@ def list_status(logged_sites: dict[str, object]) -> list[dict]:
     out: list[dict] = []
     for c in CONNECTORS:
         at = logged_sites.get(c.key)
+        if c.retired and at is None:
+            continue
         out.append({
             "key": c.key,
             "name": c.name,

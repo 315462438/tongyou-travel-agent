@@ -27,6 +27,17 @@ class NativeScreensLogicTest {
         assertEquals("2027-01-03", parseTripDate("27.1.3", today))
         for (bad in listOf("", "明天", "13.40", "2.30", "20")) assertNull(bad, parseTripDate(bad, today))
     }
+    @Test fun unchangedTripPollKeepsTheStopsAndOnlyRefreshesPresence() {
+        fun obj(text: String) = kotlinx.serialization.json.Json.parseToJsonElement(text) as kotlinx.serialization.json.JsonObject
+        val current = obj("""{"id":"t","updated_at":"v1","title":"杭州","ai_status":"copilot","members":[],"stops":[{"id":"s"}]}""")
+        val pulse = obj("""{"id":"t","unchanged":true,"updated_at":"v1","ai_status":null,"members":[{"username":"a"}]}""")
+        val merged = mergeTripPoll(current, pulse)
+        assertEquals(current["stops"], merged["stops"]); assertEquals(current["title"], merged["title"])
+        assertEquals(pulse["members"], merged["members"]); assertEquals(pulse["ai_status"], merged["ai_status"])
+        assertFalse("unchanged" in merged)
+        val full = obj("""{"id":"t","updated_at":"v2","stops":[]}""")
+        assertSame(full, mergeTripPoll(current, full)); assertSame(full, mergeTripPoll(null, full))
+    }
     @Test fun rolesReadAsWords() {
         assertEquals("创建者", ledgerRole("owner")); assertEquals("可编辑", ledgerRole("editor")); assertEquals("只读", ledgerRole("viewer"))
     }

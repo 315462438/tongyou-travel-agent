@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct TripPoll: Decodable, Identifiable {
+struct TripPoll: Decodable, Identifiable, Equatable {
     struct Option: Decodable, Hashable { var text: String; var votes: Int; var voters: [String] }
     var id: String
     var question: String

@@ -14,7 +14,6 @@ from app.agent.site_router import (
     SiteTarget,
     collect_via_site,
     detect_intent_by_rules,
-    format_ctrip_hotels,
     resolve_intent,
     route_for_intent,
 )
@@ -62,23 +61,6 @@ def test_resolve_intent_falls_back_to_rules():
 
 # ---------- 路由 ----------
 
-def test_route_hotel_to_ctrip_uses_city_id():
-    """携程列表页只认数字城市 ID（keyword 参数不生效，踩过坑：查成都开到上海页）"""
-    t = route_for_intent("hotel", "成都")
-    assert t is not None and t.site == "ctrip" and t.name == "携程"
-    assert t.url == "https://hotels.ctrip.com/hotels/listPage?city=28"
-
-
-def test_route_hotel_normalizes_city_suffix():
-    t = route_for_intent("hotel", "成都市")
-    assert t is not None and "city=28" in t.url
-
-
-def test_route_hotel_unknown_city_falls_back():
-    """不在城市 ID 表里的目的地不路由（回退公开搜索），绝不能开错城市页面。"""
-    assert route_for_intent("hotel", "泸沽湖") is None
-
-
 def test_route_route_disabled_by_default():
     """小红书默认不接入（云 IP 被风控），路线意图不路由、走搜索。"""
     assert route_for_intent("route", "成都") is None
@@ -94,7 +76,7 @@ def test_route_route_to_xhs_when_enabled(monkeypatch):
 
 def test_route_general_or_no_destination_returns_none():
     assert route_for_intent("general", "成都") is None
-    assert route_for_intent("hotel", "") is None
+    assert route_for_intent("hotel", "成都") is None  # 酒店不再路由到任何站点
     assert route_for_intent("route", "  ") is None
 
 
@@ -297,104 +279,6 @@ def test_collect_irrelevant_page_rejected():
     assert not any("风控" in text for text, _ in progress.calls)
 
 
-# ---------- 携程酒店卡片定向抽取（Phase 6） ----------
-
-HOTELS = [
-    {"name": "维也纳国际(温江店)", "ad": True, "score": "4.8", "review": "1,574条点评", "loc": "近凤溪河地铁站", "price": ""},
-    {"name": "成都太古里春熙美居酒店", "ad": False, "score": "4.8", "review": "23,340条点评", "loc": "近成都太古里·春熙路", "price": ""},
-    {"name": "全季酒店(成都太古里春熙路店)", "ad": False, "score": "4.8", "review": "1,640条点评", "loc": "近武侯祠", "price": "¥452"},
-    {"name": "成都瑞城名人酒店", "ad": False, "score": "4.7", "review": "21,075条点评", "loc": "近文殊院·天府广场", "price": ""},
-]
-
-
-def test_format_ctrip_hotels():
-    listing = format_ctrip_hotels(HOTELS)
-    assert listing.startswith("携程实时酒店列表")
-    assert "维也纳" not in listing  # 广告卡被过滤
-    assert "成都太古里春熙美居酒店" in listing and "评分4.8（23,340条点评）" in listing
-    assert "¥452" in listing  # 有价格如实展示
-    assert "登录携程后可见" in listing  # 无价格如实标注
-
-
-def test_format_ctrip_hotels_too_few_returns_empty():
-    assert format_ctrip_hotels(HOTELS[:2]) == ""  # 过滤广告后只剩 1 家 → 抽取失败
-    assert format_ctrip_hotels([]) == ""
-
-
-class FakeBrowserWithCards(FakeBrowser):
-    """hotels 传批次列表时每次 extract 弹出一批（模拟登录前后两次抽取）。"""
-
-    def __init__(self, *args, hotels=None, hotel_batches=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.hotel_batches = list(hotel_batches) if hotel_batches else [hotels or []]
-
-    async def extract_ctrip_hotels(self, attempts=5):
-        if len(self.hotel_batches) > 1:
-            return self.hotel_batches.pop(0)
-        return self.hotel_batches[0]
-
-
-def test_collect_ctrip_prefers_card_extraction():
-    """携程分支：卡片抽取成功时来源 summary 是结构化清单，不走 LLM 摘要。"""
-    browser = FakeBrowserWithCards(open_results=[_ok()], hotels=HOTELS)
-    progress = ProgressSpy()
-    sources = asyncio.run(collect_via_site(TARGET, browser, progress=progress, summarize=_summarize))
-    assert len(sources) == 1
-    assert sources[0]["summary"].startswith("携程实时酒店列表")
-    assert "全季酒店" in sources[0]["summary"]
-    assert any("实时酒店列表" in text for text, _ in progress.calls)
-
-
-NOPRICE_HOTELS = [{**h, "price": ""} for h in HOTELS]
-
-
-def test_collect_ctrip_no_price_triggers_login_then_gets_prices():
-    """全部无价 → 主动打开携程登录页发 handoff 卡 → 登录后重抓拿到实价。"""
-    browser = FakeBrowserWithCards(
-        open_results=[_ok(), _login_wall(), _ok()],  # 列表页 → 登录页(墙) → 登录后重开列表
-        check_results=[_ok()],  # 一次轮询即检测到登录完成
-        hotel_batches=[NOPRICE_HOTELS, HOTELS],  # 登录前无价，登录后带 ¥452
-    )
-    progress = ProgressSpy()
-    sources = asyncio.run(collect_via_site(TARGET, browser, progress=progress, summarize=_summarize))
-    assert len(sources) == 1 and "¥452" in sources[0]["summary"]
-    assert len(progress.handoffs) == 1  # 引导登录的卡片
-    assert "实时价格" in progress.handoffs_text[0]
-    assert any("已补上当日实时价格" in t for t, _ in progress.calls)
-
-
-def test_collect_ctrip_no_price_login_timeout_keeps_listing():
-    """不扫码：超时后仍返回无价清单（不丢酒店数据、不报错）。"""
-    browser = FakeBrowserWithCards(
-        open_results=[_ok(), _login_wall(), _ok()],
-        check_results=[_login_wall()] * 30,
-        hotel_batches=[NOPRICE_HOTELS],
-    )
-    progress = ProgressSpy()
-    sources = asyncio.run(collect_via_site(TARGET, browser, progress=progress, summarize=_summarize))
-    assert len(sources) == 1
-    assert "登录携程后可见" in sources[0]["summary"]
-    assert any("先按无价清单继续" in t for t, _ in progress.calls)
-
-
-def test_collect_ctrip_with_prices_skips_login_flow():
-    """已有价格（如已登录）→ 不再打开登录页、不发卡。"""
-    browser = FakeBrowserWithCards(open_results=[_ok()], hotel_batches=[HOTELS])
-    progress = ProgressSpy()
-    sources = asyncio.run(collect_via_site(TARGET, browser, progress=progress, summarize=_summarize))
-    assert len(sources) == 1 and "¥452" in sources[0]["summary"]
-    assert browser.open_calls == 1 and not progress.handoffs
-
-
-def test_collect_ctrip_card_extraction_failure_falls_back():
-    """卡片抽取失败（DOM 改版/风控）→ 回退整页摘要路径，不报错。"""
-    browser = FakeBrowserWithCards(open_results=[_ok()], hotels=[])
-    progress = ProgressSpy()
-    sources = asyncio.run(collect_via_site(TARGET, browser, progress=progress, summarize=_summarize))
-    assert len(sources) == 1
-    assert sources[0]["summary"].startswith("摘要：")  # 走了 summarize 回退
-
-
 def test_collect_summarize_failure_falls_back_to_raw_text():
     def boom(_):
         raise RuntimeError("llm down")
@@ -403,25 +287,6 @@ def test_collect_summarize_failure_falls_back_to_raw_text():
     progress = ProgressSpy()
     sources = asyncio.run(collect_via_site(TARGET, browser, progress=progress, summarize=boom))
     assert len(sources) == 1 and sources[0]["summary"]  # 摘要退化为原文截断
-
-
-def test_ctrip_city_cache(tmp_path):
-    """城市 ID 缓存：动态解析一次后落库，下次直接命中。"""
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import Session
-    from app.db.models import Base
-    from app.agent.site_router import get_cached_city_id, save_cached_city_id, ctrip_target
-
-    engine = create_engine("sqlite://")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        assert get_cached_city_id(db, "开封") is None
-        save_cached_city_id(db, "开封", 163)
-        assert get_cached_city_id(db, "开封") == 163
-        save_cached_city_id(db, "开封", 999)  # 已存在不覆盖
-        assert get_cached_city_id(db, "开封") == 163
-    t = ctrip_target(163)
-    assert t.site == "ctrip" and t.url.endswith("city=163")
 
 
 # ---------- 登录态过期（Phase 9） ----------

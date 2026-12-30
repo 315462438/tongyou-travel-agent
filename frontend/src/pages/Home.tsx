@@ -646,6 +646,7 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
     if (!petWatch?.running) return
     const id = petWatch.cid
     const timer = window.setInterval(async () => {
+      if (document.hidden) return
       try {
         const res = await authFetch(`${API}/chat/${id}/messages`)
         if (!res.ok) return
@@ -677,6 +678,7 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
     (conv: string) => {
       stopPoll()
       pollRef.current = window.setInterval(() => {
+        if (document.hidden) return  // 切回来时下面的 visibilitychange 会立即补拉
         void pullOnce(conv)
       }, 800)
     },
@@ -907,7 +909,8 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
     }
   }
 
-  // Phase 46：从协同板发起「携程实价」——建新会话、强制深度推理（走 guide/携程流水线）、关板打开对话
+  // 从协同板发起酒店比较：建新会话、关板打开对话。走普通路由（高德 + 联网搜索，几十秒），
+  // 不再强制深度推理——那条要几分钟，比较几家酒店用不上。
   const askInChat = useCallback(async (text: string) => {
     setPetStopped(false); setPetFailed(false)
     setAiOpen(true)
@@ -915,7 +918,6 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
       const res = await authFetch(`${API}/chat/conversations`, { method: 'POST' })
       if (!res.ok) return
       const conv = (await res.json()).conversation_id as string
-      enableDeep()  // Phase 46.1：本条强制深度推理，把开关也点亮，追问延续深度模式、视觉一致
       setShowTrips(false)
       setTripsBoard(null)
       setCid(conv)
@@ -928,14 +930,14 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
       await authFetch(`${API}/chat/${conv}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: text, deep_reasoning: true, sandbox_enabled: false }),
+        body: JSON.stringify({ content: text, deep_reasoning: false, sandbox_enabled: false }),
       })
       loadConvs()
       poll(conv)
     } catch {
       notify('发起查询失败', 'error')
     }
-  }, [loadConvs, poll, notify, enableDeep])
+  }, [loadConvs, poll, notify])
 
   // 批2：从快答提示卡「一键用深度模式重新生成」——复用原问题、在当前会话强制深度推理重跑，
   // 不用复制粘贴。走 send 相同的 POST，只是 deep_reasoning 硬编 true 且点亮开关。
@@ -1903,8 +1905,7 @@ function ConnectorPanel({ onClose }: { onClose: () => void }) {
   const disconnect = async (c: ConnectorItem) => {
     // 文案必须如实说明副作用：cookie 在同一个 profile 目录里，断开是整个浏览器的
     if (!window.confirm(
-      `断开${c.name}？\n\n会清除该浏览器上的登录态，包括其他站点的登录。` +
-      `\n下次需要时可以重新扫码。`)) return
+      `断开${c.name}？\n\n会清除该浏览器上的登录态，包括其他站点的登录。`)) return
     setBusy(c.key)
     try {
       const res = await authFetch(`${API}/connectors/${c.key}`, { method: 'DELETE' })

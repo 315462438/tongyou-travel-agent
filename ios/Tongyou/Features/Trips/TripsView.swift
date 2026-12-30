@@ -526,11 +526,22 @@ struct TripDetailView: View {
         .padding(16).glassCard(cornerRadius: 22)
     }
 
-    private func load() async {
+    /// Only the timer polls (`polling`), so only it may be answered with "unchanged"; a refresh after an action always reads the whole trip.
+    private func load(polling: Bool = false) async {
         let version = quickWriteVersion
+        let since = polling ? trip?.updatedAt : nil
         do {
-            let detail = try await API.shared.get("trips/\(tripID)", as: TripDetail.self)
+            let data = try await API.shared.request("GET", "trips/\(tripID)", query: since.map { ["since": $0] } ?? [:])
             guard version == quickWriteVersion else { return }
+            if since != nil, let pulse = try? API.shared.decode(TripPulse.self, data), pulse.unchanged == true {
+                if let fresh = try? await API.shared.get("trips/\(tripID)/polls", as: [TripPoll].self), fresh != polls { polls = fresh }
+                guard version == quickWriteVersion, trip?.updatedAt == since else { return }
+                if trip?.members != pulse.members { trip?.members = pulse.members }
+                if trip?.aiStatus != pulse.aiStatus { trip?.aiStatus = pulse.aiStatus }
+                error = nil
+                return
+            }
+            let detail = try API.shared.decode(TripDetail.self, data)
             if let fresh = try? await API.shared.get("trips/\(tripID)/polls", as: [TripPoll].self) { polls = fresh }
             guard version == quickWriteVersion else { return }
             let names = detail.members?.map(\.username) ?? []
@@ -600,7 +611,7 @@ struct TripDetailView: View {
     private func poll() async {
         while !Task.isCancelled {
             do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
-            await load()
+            await load(polling: true)
         }
     }
 }

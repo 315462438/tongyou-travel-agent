@@ -189,7 +189,7 @@
 .trips-overlay .trip-actions-menu > summary { background: var(--tw-soft); }
 .trips-overlay .trip-date-chip { background: var(--tw-accent-soft); color: var(--tw-accent-ink); }
 .trips-overlay .trip-ai-status { background: var(--tw-accent-soft); color: var(--tw-ai-ink); }
-.trips-overlay .trip-ctrip-title { color: var(--tw-warn); }
+.trips-overlay .trip-compare-title { color: var(--tw-warn); }
 .trips-overlay .trip-workspace-clear .trip-btn.primary:hover:not(:disabled) { color: #fff; }
 .trips-overlay .trip-avatar { color: #fff; background: linear-gradient(135deg, #3b6fd8, #6d5fd6); }
 }

@@ -86,11 +86,15 @@ def test_decide_revision_ignores_city_order():
     assert not decide_revision(srcs, "吉隆坡、仙本那", "大理、丽江", "route")
 
 
-def test_route_for_intent_uses_first_city():
-    """整串查不到城市 ID → route 意图直接不路由（hotel 另有逐城分支）。"""
-    assert route_for_intent("hotel", "成都、重庆") is not None
-    assert route_for_intent("hotel", "成都") is not None
-    assert route_for_intent("hotel", "") is None
+def test_route_for_intent_uses_first_city(monkeypatch):
+    """多城目的地取首城当关键词，不拿整串去搜。"""
+    from urllib.parse import quote
+
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "xhs_enabled", True)
+    url = route_for_intent("route", "成都、重庆").url
+    assert quote("成都 旅游攻略") in url and quote("重庆") not in url
 
 
 # ---------- 携程选城：住宿意图优先 ----------
