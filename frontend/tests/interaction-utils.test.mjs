@@ -18,6 +18,7 @@ import {
   initialWebSearch,
   MAX_PROMPT_LENGTH,
   normalizePrompt,
+  preliminaryLabel,
   latestLine,
   shouldSubmitComposer,
   thinkingRowLabel,
@@ -567,4 +568,20 @@ test('phone composer grid gives every child its own cell (an unplaced one pushes
   assert.match(css, /\.view-mobile \.composer textarea \{\n  grid-column: 3/)
   const mobile = css.slice(css.indexOf('Phase 43'))
   assert.match(mobile, /\.composer-image \{ grid-column: 2; grid-row: 1; \}/)
+})
+
+test('quick-take badge stops promising "稍后送到" once the full answer is there', () => {
+  const quick = { role: 'assistant', meta: { preliminary: true } }, ask = { role: 'user' }
+  assert.match(preliminaryLabel([ask, quick, { role: 'assistant', meta: { streaming: true } }], 1, true), /稍后送到/)
+  assert.match(preliminaryLabel([ask, quick, { role: 'assistant' }], 1, false), /完整分析见下方/)
+  // 中途停止、或只是后面又问了一句：都不能再许诺，也不能把下一轮的回答当成本轮的
+  assert.equal(preliminaryLabel([ask, quick], 1, false), '初步判断')
+  assert.equal(preliminaryLabel([ask, quick, ask, { role: 'assistant' }], 1, true), '初步判断')
+})
+
+test('desktop composer keeps its own surface (a layout fix once dropped background, border and padding)', async () => {
+  const fs = await import('node:fs/promises')
+  const css = await fs.readFile(new URL('../src/index.css', import.meta.url), 'utf8')
+  const rule = css.match(/\n\.composer \{([^}]*)\}/)[1]
+  for (const need of [/background: var\(--ai-raised/, /border: 1px solid/, /padding: 8px/]) assert.match(rule, need)
 })

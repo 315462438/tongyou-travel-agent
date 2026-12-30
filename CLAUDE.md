@@ -473,6 +473,13 @@ iOS 配图 `scaledToFill` 会撑宽整列，必须 `Color.clear` 定框 + overla
 做成后端内部函数而非 MCP（同进程、权限一行 `_book` 校验），将来主对话「记一笔」或外部 MCP 复用同一对函数。
 计划 `docs/task_plans/记账页AI一句话记账-2026-10-22.md`，用例 `docs/test_cases/记账页AI一句话记账-验收用例.md`。
 
+**Phase 121 — AI 对话页分层**（2026-12-30）：网页 AI 对话页用三级色阶分层，变量在 `JourneyShell.css` 的 `.ai-workspace`：
+`--ai-canvas`（正文底色）→ `--ai-bar`（标题栏/标签栏/首屏卡片/「接下来」）→ `--ai-raised`（输入框/用户气泡），白天、深色、雪景各一组
+（雪景用半透明色跟着渐变走）。**新加的面板读这三个变量，不要另写底色**；正文不套卡片。手机对话页不再给底部导航留白，雪景例外（留 88px 给圣诞树）。
+`/messages` 返回时 `_display_order` 把初步回答排到本轮完整回答前面（落库时间不变，`_is_running` 仍按原顺序算），徽章文案由 `preliminaryLabel` 按状态给；
+iOS/安卓徽章文字仍固定，待下次发版。坑见 `docs/pitfalls/修布局时会连带丢掉底色和边框-2026-12-30.md`，
+计划 `docs/task_plans/AI对话页分层-2026-12-30.md`，用例 `docs/test_cases/AI对话页分层-验收用例.md`（`npm run test:ai-surface`）。
+
 **Phase 120 — 酒店改走接口 + 轮询减负**（2026-12-30）：① **带酒店需求的一轮永远不开浏览器**（含自检补搜）：
 高德酒店列表（`amap.build_hotel_source`，`site="amap_hotel"`，评分/档次/商圈/图/参考最低价）与联网搜索的酒店查询并行，
 本机实测采集 1–3s。携程抓卡片/扫码补价/城市 ID 解析全部删除，**拿不到实时房价和房态**，文案不许承诺。网页来源带 `hotel: True`，

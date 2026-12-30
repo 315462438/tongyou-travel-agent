@@ -359,7 +359,7 @@ def get_messages(cid: str, db: Session = Depends(get_db),
                TravelMessage.role != "summary")
         .order_by(TravelMessage.created_at)
     ).scalars().all()
-    return {"messages": [_msg_dict(m) for m in msgs], "running": _is_running(msgs)}
+    return {"messages": [_msg_dict(m) for m in _display_order(msgs)], "running": _is_running(msgs)}
 
 
 @router.get("/{cid}/subagents/{run_id}")
@@ -405,6 +405,28 @@ def _preliminary(m: TravelMessage) -> bool:
         return bool((json.loads(m.meta_json) or {}).get("preliminary")) if m.meta_json else False
     except Exception:  # noqa: BLE001
         return False
+
+
+def _display_order(msgs: list[TravelMessage]) -> list[TravelMessage]:
+    """显示顺序：初步回答排到本轮完整回答前面。
+
+    完整回答的占位必须先落库（见 _is_running 的说明），按时间排会让「初步判断，完整分析稍后送到」
+    永远挂在写完的攻略下面。只调返回顺序，不动落库时间。
+    """
+    out: list[TravelMessage] = []
+    answer_at: int | None = None  # 本轮第一条完整回答（或它的占位）在 out 里的位置
+    for m in msgs:
+        if m.role == "user":
+            answer_at = None
+        elif m.role == "assistant":
+            if _preliminary(m) and answer_at is not None:
+                out.insert(answer_at, m)
+                answer_at += 1
+                continue
+            if not _preliminary(m) and answer_at is None:
+                answer_at = len(out)
+        out.append(m)
+    return out
 
 
 def _is_running(msgs: list[TravelMessage]) -> bool:

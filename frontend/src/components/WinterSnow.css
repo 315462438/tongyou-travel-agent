@@ -29,7 +29,7 @@
   height: 40px;
   padding: 0;
   border-radius: var(--x-r-pill);
-  border: 1px solid var(--x-glass-line);
+  border: 1px solid rgba(139, 155, 179, 0.3);
   background: var(--x-glass-strong);
   color: var(--x-sky);
   box-shadow: var(--x-glass-inner), var(--x-glass-shadow);
@@ -242,6 +242,10 @@ html[data-winter-snow='on'] .travel-tone-3 { --book: #2f2c4e; --book-ink: #e2dcf
 html[data-winter-snow='on'] .travel-book { border-color: rgba(191, 219, 254, 0.22); }
 
 html[data-winter-snow='on'] .app.journey-shell .ai-workspace {
+  /* 对话分层（JourneyShell.css）：底色透明露出夜空，另两级用半透明色，跟着渐变走 */
+  --ai-canvas: transparent;
+  --ai-bar: rgba(42, 74, 122, 0.42);
+  --ai-raised: rgba(50, 84, 134, 0.6);
   --x-n100: #132544;
   --x-n96: #182e52;
   --x-n88: rgba(147, 197, 253, 0.24);
@@ -290,9 +294,14 @@ html[data-winter-snow='on'] .app.journey-shell .ai-workspace .inspiration-launch
   border-color: rgba(147, 197, 253, 0.72);
 }
 
-html[data-winter-snow='on'] .app.journey-shell .ai-workspace .journey-ai-header {
-  background: rgba(10, 22, 44, 0.45);
-  border-bottom-color: rgba(147, 197, 253, 0.18);
+html[data-winter-snow='on'] .app.journey-shell .ai-workspace .preliminary-badge { color: #e9c27a; }
+
+/* 手机底部画着圣诞树和小屋（约 88px 高，画布在最上层），输入框要让到它们上方，雪花按钮再往上。 */
+html[data-winter-snow='on'] .app.journey-shell.view-mobile .ai-workspace:has(.composer-wrap) {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom));
+}
+html[data-winter-snow='on'] body:has(.view-mobile .ai-workspace:not([hidden]) .composer-wrap) .winter-snow-ctrl {
+  bottom: calc(204px + env(safe-area-inset-bottom));
 }
 
 html[data-winter-snow='on'] .app.journey-shell .ai-workspace .journey-ai-tasks button {

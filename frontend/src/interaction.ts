@@ -458,6 +458,18 @@ export function mergeMessages<T extends MsgLike>(prev: T[], next: T[]): T[] {
   return changed || out.length !== prev.length ? out : prev
 }
 
+/** 第 i 条是初步判断时徽章怎么写：完整回答已经出来就别再说「稍后送到」。 */
+export function preliminaryLabel(
+  messages: { role: string; meta?: { streaming?: boolean; preliminary?: boolean } | null }[], i: number, running: boolean,
+): string {
+  const nextUser = messages.findIndex((m, at) => at > i && m.role === 'user')
+  const rest = messages.slice(i + 1, nextUser < 0 ? undefined : nextUser)
+  if (rest.some((m) => m.role === 'assistant' && !m.meta?.streaming && !m.meta?.preliminary)) {
+    return '初步判断 · 完整分析见下方'
+  }
+  return running && nextUser < 0 ? '初步判断 · 正在查证实时资料，完整分析稍后送到' : '初步判断'
+}
+
 // ---------- 标签页未读提醒（Phase 98） ----------
 //
 // 国内收不到 Web Push（Chrome/Edge 走 FCM，服务器和用户浏览器都连不上 fcm.googleapis.com，

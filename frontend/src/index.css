@@ -789,7 +789,9 @@ html.ua-android { --glass-k: .45; --x-glass-blur: 11px; }
    2026-10-20 曾把手机网格误贴到这里：桌面子元素没有格子，输入框被挤进最后 36px 一列竖排。 */
 .composer {
   display: flex; align-items: flex-end; gap: 6px;
-  border-radius: var(--x-r-lg); padding-bottom: 7px;
+  /* 底色、边框、内边距缺一样，输入框就和页面融成一片（2026-10-22 改布局时漏掉过，直到 12-30 才发现）。 */
+  padding: 8px 10px 8px 8px; border: 1px solid transparent; border-radius: 26px;
+  background: var(--ai-raised, var(--x-n96));
 }
 .composer:focus-within {
   border-color: rgba(37, 99, 235, .55);

@@ -30,6 +30,7 @@ import { useNotificationUnread } from '../hooks/useNotificationUnread'
 import { useThrottledVisualUpdate } from '../hooks/useThrottledVisualUpdate'
 import { useTypewriter } from '../hooks/useTypewriter'
 import {
+  preliminaryLabel,
   extractGuideHeadings,
   firstLine,
   headingAnchor,
@@ -1236,6 +1237,7 @@ export default function Home({ user, onLogout, onPasswordChanged, onProfileChang
                     onRefineByDate={refineByDate}
                     onSuggest={(text) => void send(text)}
                     onRegenerateDeep={regenerateDeep}
+                    badge={m.meta?.preliminary ? preliminaryLabel(visibleMessages, i, running) : undefined}
                     turnId={turnIds[i]}
                     traceOpen={traceFor === turnIds[i]}
                     onToggleTrace={user.is_admin ? toggleTrace : undefined}
@@ -3125,11 +3127,13 @@ function Message({
   onRefineByDate,
   onSuggest,
   onRegenerateDeep,
+  badge,
   turnId,
   traceOpen,
   onToggleTrace,
 }: {
   msg: Msg
+  badge?: string  // 初步判断徽章的文案
   isLast: boolean
   running: boolean
   cid: string | null
@@ -3260,7 +3264,7 @@ function Message({
       {preliminary && (
         <div className="preliminary-badge">
           <span aria-hidden>💡</span>
-          初步判断 · 正在查证实时资料，完整分析稍后送到
+          {badge}
         </div>
       )}
       {msg.meta?.memories_used && msg.meta.memories_used.length > 0 && (

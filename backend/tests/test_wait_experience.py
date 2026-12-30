@@ -10,7 +10,7 @@ import json
 import pytest
 
 from app.agent.research_tools import _gist
-from app.api.chat_api import _is_running
+from app.api.chat_api import _display_order, _is_running
 
 
 class _M:
@@ -79,3 +79,24 @@ def test_gist_truncates_long_text():
 
 def test_gist_collapses_whitespace():
     assert "\n" not in _gist("第一行\n\n第二行   第三行")
+
+
+# ---------- 返回顺序：初步回答排在本轮完整回答前面 ----------
+
+def test_display_order_puts_quick_take_before_full_answer():
+    ask, progress, full, quick = _M("user"), _M("progress"), _M("assistant"), _M("assistant", {"preliminary": True})
+    assert _display_order([ask, progress, full, quick]) == [ask, progress, quick, full]
+
+
+def test_display_order_moves_quick_take_before_streaming_placeholder_and_still_runs():
+    ask, slot, quick = _M("user"), _M("assistant", {"streaming": True}), _M("assistant", {"preliminary": True})
+    raw = [ask, slot, quick]
+    assert _display_order(raw) == [ask, quick, slot]
+    assert _is_running(raw) is True and raw == [ask, slot, quick]  # 不改原列表
+
+
+def test_display_order_never_crosses_turns_and_keeps_the_rest():
+    a = [_M("user"), _M("assistant"), _M("user"), _M("assistant", {"preliminary": True}), _M("progress")]
+    assert _display_order(a) == a
+    b = [_M("user"), _M("assistant"), _M("assistant", {"budget": {}}), _M("user"), _M("assistant")]
+    assert _display_order(b) == b

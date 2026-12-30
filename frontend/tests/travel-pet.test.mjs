@@ -137,5 +137,7 @@ test('AI chat dark theme flips the guide palette, not just the page background',
     assert.ok(dark.includes(scope), scope)
   // index.css 的攻略正文、表格、续作卡、手机玻璃卡都读这些令牌；漏一个就是深底深字或深底白卡。
   for (const token of ['--x-n100:', '--x-n20:', '--x-pine-96:', '--tx-ink:', '--mobile-glass-card:']) assert.equal(dark.split(token).length - 1, 1, token)
-  assert.match(dark, /\.ai-workspace \.next-steps \{ background:/)
+  // 「接下来」、顶栏、输入框都读这三级色阶，深色必须整组给值
+  assert.match(dark, /\.ai-workspace \{ --ai-canvas:[^;]+;--ai-bar:#[0-9a-f]+;--ai-raised:#[0-9a-f]+; \}/)
+  assert.match(css, /\.ai-workspace \.next-steps \{ background:var\(--ai-bar\)/)
 })

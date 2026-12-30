@@ -164,6 +164,9 @@ html .app.journey-shell.journey-shell .mobile-bottom-nav button.active { backgro
 
 /* AI text uses the shell palette; legacy x-n colours remain light-theme-only. */
 html .app.journey-shell .ai-workspace {
+ /* 三层同色系、只差一个小色阶：正文底色 → 顶栏和次要面板 → 输入框和用户气泡。不靠粗边框和重阴影分层。 */
+ --ai-canvas:#fff;--ai-bar:#f5f7fb;--ai-raised:#edf1f8;
+ background:var(--ai-canvas);
  --ai-muted:color-mix(in srgb,var(--journey-ink) 72%,var(--journey-bg));
  --ai-error:color-mix(in srgb,#dc3545 65%,var(--journey-ink));
 }
@@ -187,9 +190,31 @@ html .app.journey-shell .ai-workspace .unified-tools button[aria-pressed=true] {
 html .app.journey-shell .ai-workspace .unified-attach-btn:hover:not(:disabled) { background:var(--journey-card); }
 /* Pair light text with a dark card; mobile glass formerly kept its white gradient. */
 html .app.journey-shell .ai-workspace .inspiration-launchpad.simple {
- background:var(--journey-card);border-color:var(--journey-line);
+ background:var(--ai-bar);border-color:var(--journey-line); /* 面积大，用浅一级的色阶，不然发灰 */
 }
 html .app.journey-shell .ai-workspace .inspiration-launchpad.simple:focus-within { border-color:var(--journey-accent); }
+
+/* ---------- AI 对话分层（2026-12-30） ---------- */
+html .app.journey-shell .ai-workspace :is(.journey-ai-header,.chat-tabs) { background:var(--ai-bar); }
+html .app.journey-shell .ai-workspace .journey-ai-header:has(~ .chat-tabs) { border-bottom-color:transparent; }
+html .app.journey-shell .ai-workspace .chat-tabs { border-bottom-color:var(--journey-line); }
+html .app.journey-shell .ai-workspace .composer-wrap { border-top:0;background:var(--ai-canvas);-webkit-backdrop-filter:none;backdrop-filter:none; }
+html .app.journey-shell .ai-workspace .composer { background:var(--ai-raised);border-color:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none; }
+html .app.journey-shell .ai-workspace .composer:focus-within { border-color:color-mix(in srgb,var(--journey-accent) 45%,transparent); }
+html .app.journey-shell .ai-workspace .composer textarea::placeholder { color:var(--ai-muted);opacity:1; }
+html .app.journey-shell .ai-workspace :is(.composer-plus,.composer-image):hover:not(:disabled) { background:color-mix(in srgb,var(--journey-ink) 8%,transparent); }
+html .app.journey-shell .ai-workspace :is(.composer-hint,.composer-meta) { color:var(--ai-muted); }
+html .app.journey-shell .ai-workspace .msg-user > div:not(.msg-user-images) { background:var(--ai-raised);border-color:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none; }
+html .app.journey-shell .ai-workspace .msg-assistant { border-bottom-color:var(--journey-line); }
+html .app.journey-shell .ai-workspace .sources-toggle { background:var(--ai-bar);border-color:var(--journey-line); }
+html .app.journey-shell .ai-workspace .next-steps { background:var(--ai-bar);border-color:transparent; }
+html .app.journey-shell .ai-workspace .next-step-card { background:var(--x-n100);border-color:var(--journey-line);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none; }
+html .app.journey-shell .ai-workspace .next-step-card:hover:not(:disabled) { border-color:var(--journey-accent); }
+.app.journey-shell .ai-workspace .preliminary-badge { color:#80560e; }
+/* 对话页盖住了底部导航，不用再给它留位置；安全区由输入框自己留。 */
+html .app.journey-shell.view-mobile .ai-workspace { padding-bottom:0; }
+/* 手机上雪花按钮抬到输入框上方，否则会压住输入框左上角。 */
+body:has(.view-mobile .ai-workspace:not([hidden]) .composer-wrap) .winter-snow-ctrl { bottom:calc(112px + env(safe-area-inset-bottom)); }
 
 /* ---------- AI 对话深色：攻略正文与卡片跟着翻（跟随浏览器系统配色） ---------- */
 @media (prefers-color-scheme: dark) {
@@ -212,10 +237,9 @@ html .app.journey-shell .ai-workspace .inspiration-launchpad.simple:focus-within
 .app.journey-shell .ai-workspace .guide-markdown .guide-day-heading { background: linear-gradient(135deg, #1c2b4a, #1a2333); }
 .app.journey-shell .ai-workspace .guide-markdown blockquote { background: linear-gradient(90deg, #1c2b4a, #1a2333); }
 .app.journey-shell .ai-workspace .web-toggle.on, .app.journey-shell .ai-workspace .deep-toggle.on { color: #fff; }
-.app.journey-shell .ai-workspace .composer-hint { color: var(--x-n60); }
-.app.journey-shell .ai-workspace .next-steps { background: linear-gradient(180deg, #1a2232, #182030); border-color: var(--x-n88); }
+html .app.journey-shell .ai-workspace { --ai-canvas:var(--journey-bg);--ai-bar:#151c2a;--ai-raised:#1d2636; }
+.app.journey-shell .ai-workspace .preliminary-badge { color: #e9c27a; }
 .app.journey-shell .ai-workspace .jump-bottom { background: var(--x-n100); color: var(--tx-brand); border-color: var(--x-n88); }
-.app.journey-shell.view-mobile .ai-workspace .composer-wrap { background: rgba(15, 21, 33, .72); }
 }
 
 /* 2026-11-10：出行当天的首页卡 */

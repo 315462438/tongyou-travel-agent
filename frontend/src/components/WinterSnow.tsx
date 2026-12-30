@@ -145,8 +145,8 @@ function collectVisibleShelves(elMap: Map<string, HTMLElement>): SnowShelfRect[]
   const tryAdd = (el: HTMLElement, requireVisualCheck: boolean) => {
     if (seen.has(el)) return
     seen.add(el)
-    // 两种输入区内部的分隔栏、上传和发送按钮也会命中通用框体扫描。
-    if (el.closest('[inert], .winter-snow-ctrl, [aria-hidden="true"], .inspiration-launchpad, .composer-wrap')) return
+    // 两种输入区内部的分隔栏、上传和发送按钮也会命中通用框体扫描；标签栏和标题栏是同一条，中间不该有雪。
+    if (el.closest('[inert], .winter-snow-ctrl, [aria-hidden="true"], .inspiration-launchpad, .composer-wrap, .chat-tabs')) return
     const bounds = getClippedTopBounds(el)
     if (!bounds) return
 
