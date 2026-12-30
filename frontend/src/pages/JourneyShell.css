@@ -195,6 +195,13 @@ html .app.journey-shell .ai-workspace .inspiration-launchpad.simple {
 html .app.journey-shell .ai-workspace .inspiration-launchpad.simple:focus-within { border-color:var(--journey-accent); }
 
 /* ---------- AI 对话分层（2026-12-30） ---------- */
+/* 玻璃线默认是白色，放在白底上等于没有边框：对话里换成浅灰线（深色、雪景在各自的块里另给）。 */
+.app.journey-shell .ai-workspace { --x-glass-line:#8b9bb340; }
+/* 对话里的卡片和可点的追问统一用浅一级的底色，和「接下来」一致 */
+html .app.journey-shell .ai-workspace :is(.place-card,.cand-card,.confirm-card,.handoff-card,.budget-card,.suggest-chips button) { background:var(--ai-bar);border-color:var(--x-glass-line);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none; }
+html .app.journey-shell .ai-workspace .place-card-actions button { background:var(--x-n100); }
+html .app.journey-shell .ai-workspace .budget-card :is(.budget-day-pill,.budget-bar-track) { background:var(--ai-raised); }
+html .app.journey-shell .ai-workspace :is(.cand-card,.suggest-chips button):hover { border-color:var(--journey-accent); }
 html .app.journey-shell .ai-workspace :is(.journey-ai-header,.chat-tabs) { background:var(--ai-bar); }
 html .app.journey-shell .ai-workspace .journey-ai-header:has(~ .chat-tabs) { border-bottom-color:transparent; }
 html .app.journey-shell .ai-workspace .chat-tabs { border-bottom-color:var(--journey-line); }

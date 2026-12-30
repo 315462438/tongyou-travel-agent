@@ -10,6 +10,8 @@
 | 6 | 初步判断排在完整攻略前面，徽章写「完整分析见下方」 | 同上 + `interaction-utils.test.mjs` |
 | 7 | 返回顺序只在本轮内调整，不跨轮，`running` 不受影响 | `tests/test_wait_experience.py` |
 | 8 | `.composer` 必须有底色、边框、内边距 | `interaction-utils.test.mjs` |
+| 9 | 地点卡、追问、候选城市、预算、确认、登录等所有圆角框，底色或边框至少一样和背景分得开（≥ 1.05） | `ai-surface-browser.mjs` |
+| 10 | 桌面输入框与正文左边对齐；「导航」按钮文字对比度 ≥ 4.5 | 同上 |
 
 运行：
 

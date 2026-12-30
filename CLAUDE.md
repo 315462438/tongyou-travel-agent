@@ -475,7 +475,7 @@ iOS 配图 `scaledToFill` 会撑宽整列，必须 `Color.clear` 定框 + overla
 
 **Phase 121 — AI 对话页分层**（2026-12-30）：网页 AI 对话页用三级色阶分层，变量在 `JourneyShell.css` 的 `.ai-workspace`：
 `--ai-canvas`（正文底色）→ `--ai-bar`（标题栏/标签栏/首屏卡片/「接下来」）→ `--ai-raised`（输入框/用户气泡），白天、深色、雪景各一组
-（雪景用半透明色跟着渐变走）。**新加的面板读这三个变量，不要另写底色**；正文不套卡片。手机对话页不再给底部导航留白，雪景例外（留 88px 给圣诞树）。
+（雪景用半透明色跟着渐变走）。**新加的面板读这三个变量，不要另写底色**；正文不套卡片。新增消息卡片要在 `ai-surface-browser.mjs` 的 `parts` 里补一条（查白底白边）。手机对话页不再给底部导航留白，雪景例外（留 88px 给圣诞树）。
 `/messages` 返回时 `_display_order` 把初步回答排到本轮完整回答前面（落库时间不变，`_is_running` 仍按原顺序算），徽章文案由 `preliminaryLabel` 按状态给；
 iOS/安卓徽章文字仍固定，待下次发版。坑见 `docs/pitfalls/修布局时会连带丢掉底色和边框-2026-12-30.md`，
 计划 `docs/task_plans/AI对话页分层-2026-12-30.md`，用例 `docs/test_cases/AI对话页分层-验收用例.md`（`npm run test:ai-surface`）。

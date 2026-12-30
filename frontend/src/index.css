@@ -497,7 +497,7 @@ html.ua-android { --glass-k: .45; --x-glass-blur: 11px; }
 }
 
 /* ---------- 消息流 ---------- */
-.thread { flex: 1; overflow-y: auto; }
+.thread { flex: 1; overflow-y: auto; scrollbar-gutter: stable both-edges; } /* 两侧都留滚动条的位置，正文才和输入框对得齐 */
 .thread-inner { max-width: 768px; margin: 0 auto; padding: 24px 20px 12px; }
 
 /* 生成期间上翻看前文时出现：不自动拽回底部，改由用户点回来 */
@@ -782,7 +782,7 @@ html.ua-android { --glass-k: .45; --x-glass-blur: 11px; }
 
 /* ---------- 输入框（胶囊 composer） ---------- */
 .composer-wrap { padding: 8px 20px 0; }
-.composer-wrap .composer-shell { max-width: 768px; margin: 0 auto; }
+.composer-wrap .composer-shell { max-width: 780px; margin: 0 auto; } /* 和 .thread-inner 去掉内边距后同宽 */
 .hero .composer-shell { width: 100%; max-width: 720px; }
 .composer-shell { position: relative; }
 /* 桌面是一行 flex；手机的三列网格只在 720px 媒体查询和 .view-mobile 里（它们给子元素逐个指定了格子）。
@@ -4059,7 +4059,7 @@ body { color: var(--tx-ink); background: var(--x-n96); }
 }
 .view-mobile .chip-copy em { margin-top: 4px; font-size: 11px; line-height: 1.35; }
 .view-mobile .chip-arrow { right: 9px; top: 9px; font-size: 11px; }
-.view-mobile .thread { min-height: 0; overscroll-behavior: contain; }
+.view-mobile .thread { min-height: 0; overscroll-behavior: contain; scrollbar-gutter: auto; }
 .view-mobile .thread-inner {
   width: 100%;
   padding: 8px 18px 18px;
@@ -9431,7 +9431,7 @@ body { color: var(--tx-ink); background: var(--x-n96); }
 .place-card-body small { font-size: 12px; color: var(--x-n50); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .place-card-actions { display: flex; gap: 8px; margin-top: 6px; }
 .place-card-actions a, .place-card-actions button { flex: 1; min-height: 34px; display: grid; place-items: center; border: 1px solid var(--x-glass-line); border-radius: var(--x-r-pill); background: transparent; font-size: 13px; color: var(--x-n20); text-decoration: none; cursor: pointer; }
-.place-card-actions a { border-color: transparent; background: var(--x-pine-44); color: #fff; }
+.place-card-actions a { border-color: transparent; background: var(--x-pine-44); color: var(--x-n100); } /* 深色下底是浅蓝，字要跟着变深 */
 .place-card-actions button:disabled { color: var(--x-n60); cursor: default; }
 .place-sheet-mask { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, .32); }
 .place-sheet { width: min(420px, 100%); max-height: 70vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 18px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; background: var(--x-n100); }
