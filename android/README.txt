@@ -1,5 +1,8 @@
 17同游 Android 好友测试版
 
+2026-12-30 已发布 0.17.1 (41)。日期切换动画更顺，行程没变化时不重复下载，修复群聊同时发言时漏消息。
+下载 https://17tongyou.com/downloads/android/0.17.1-41/17tongyou-android-0.17.1-41.apk
+
 2026-12-03 已发布 0.16.2 (39)。底部导航等宽，首页操作自适应，账本识别表单可收起，记账入口与支出列表分别布局。
 下载 https://17tongyou.com/downloads/android/0.16.2-39/17tongyou-android-0.16.2-39.apk
 
